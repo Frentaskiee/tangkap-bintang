@@ -1,0 +1,11 @@
+name = "tangkap-bintang"
+main = "worker/index.ts"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tangkap-bintang-db"
+database_id = "fee38d7e-f175-48c1-82e4-347443638c59"
