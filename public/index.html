@@ -19,19 +19,30 @@
     <div class="stage">
       <canvas id="game"></canvas>
 
-      <section id="overlay" class="overlay">
-        <h1 id="ov-title">Pesawat Ngawi😹</h1>
-        <p id="ov-text">Tangkap Benih Cahaya buat naikin senjata.</p>
+      <section id="overlay" class="overlay" data-mode="ready">
+        <h1 id="ov-title">Kolibri Kosmik</h1>
+        <p id="ov-text">Terbang, tembak, tangkap cahaya.</p>
+
+        <ul id="ov-hint" class="hint">
+          <li><span aria-hidden="true">👆</span> Geser jari buat gerak</li>
+          <li><span aria-hidden="true">✨</span> Tembakan otomatis</li>
+          <li><span aria-hidden="true">🟢</span> Bulat hijau = senjata naik</li>
+        </ul>
 
         <form id="score-form" class="hidden">
           <input id="name" maxlength="12" placeholder="Nama lu" autocomplete="off">
           <button type="submit">Kirim skor</button>
         </form>
 
-        <button id="ov-btn" type="button">Mulai</button>
+        <button id="ov-btn" type="button" class="primary">Mulai</button>
+        <p id="ov-tip" class="tip">Ketuk di mana saja atau tekan Spasi</p>
 
-        <h2>Top 10</h2>
-        <ol id="board"></ol>
+        <button id="ov-sound" type="button" class="ghost">🔊 Suara: nyala</button>
+
+        <details id="board-wrap" class="board-wrap">
+          <summary>Papan skor</summary>
+          <ol id="board"></ol>
+        </details>
       </section>
     </div>
   </main>

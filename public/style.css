@@ -11,6 +11,8 @@ body {
   color: #e2e8f0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .hidden {
@@ -62,6 +64,7 @@ canvas {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
 }
 
+/* ---------- Kartu sambutan / jeda / game over ---------- */
 .overlay {
   position: absolute;
   inset: 0;
@@ -70,38 +73,124 @@ canvas {
   height: fit-content;
   max-height: 100%;
   overflow-y: auto;
-  padding: 24px;
+  padding: 26px 22px 20px;
   text-align: center;
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(15, 23, 42, 0.9);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   border: 1px solid #334155;
-  border-radius: 16px;
+  border-radius: 20px;
+  animation: pop-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
 }
 
 .overlay h1 {
-  margin: 0 0 8px;
-  font-size: 1.6rem;
-  color: #fbbf24;
-}
-
-.overlay h2 {
-  margin: 20px 0 8px;
-  font-size: 1rem;
-  color: #94a3b8;
+  margin: 0 0 6px;
+  font-size: 1.8rem;
+  letter-spacing: 0.5px;
+  background: linear-gradient(90deg, #fde68a, #fbbf24 50%, #fb923c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .overlay p {
-  margin: 0 0 16px;
+  margin: 0 0 14px;
   line-height: 1.5;
+  color: #cbd5e1;
 }
 
-#board {
-  margin: 0;
-  padding-left: 24px;
+/* Petunjuk singkat: cuma tampil di layar awal */
+.hint {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
   text-align: left;
-  font-size: 0.9rem;
-  line-height: 1.6;
 }
 
+.hint li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 0.92rem;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid #334155;
+  border-radius: 12px;
+  opacity: 0;
+  animation: rise 0.4s ease-out forwards;
+}
+
+.hint li:nth-child(1) { animation-delay: 0.15s; }
+.hint li:nth-child(2) { animation-delay: 0.27s; }
+.hint li:nth-child(3) { animation-delay: 0.39s; }
+
+.hint span {
+  font-size: 1.15rem;
+}
+
+.tip {
+  margin: 10px 0 12px !important;
+  font-size: 0.8rem;
+  color: #94a3b8 !important;
+}
+
+/* Bagian mana yang tampil tergantung keadaan game */
+.overlay:not([data-mode="ready"]) .hint,
+.overlay:not([data-mode="ready"]) .tip {
+  display: none;
+}
+
+.overlay[data-mode="paused"] #ov-sound {
+  margin-top: 4px;
+}
+
+.overlay[data-mode="paused"] .board-wrap {
+  display: none;
+}
+
+/* ---------- Tombol ---------- */
+button {
+  font: inherit;
+  font-weight: 700;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.primary {
+  display: block;
+  width: 100%;
+  padding: 14px 24px;
+  font-size: 1.15rem;
+  box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.5);
+  animation: glow 2s ease-out infinite;
+}
+
+button.ghost {
+  margin-top: 6px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid #334155;
+}
+
+/* ---------- Form nama + papan skor ---------- */
 #score-form {
   display: flex;
   gap: 8px;
@@ -117,19 +206,88 @@ input {
   border-radius: 999px;
   background: #1e293b;
   color: inherit;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
-button {
-  font: inherit;
-  font-weight: 700;
-  padding: 10px 24px;
-  border: 0;
-  border-radius: 999px;
-  background: #fbbf24;
-  color: #0f172a;
+.board-wrap {
+  margin-top: 14px;
+  text-align: left;
+}
+
+.board-wrap summary {
   cursor: pointer;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #94a3b8;
+  list-style: none;
 }
 
-button:active {
-  transform: scale(0.97);
+.board-wrap summary::-webkit-details-marker {
+  display: none;
+}
+
+.board-wrap summary::after {
+  content: " ▾";
+}
+
+.board-wrap[open] summary::after {
+  content: " ▴";
+}
+
+#board {
+  margin: 10px 0 0;
+  padding-left: 24px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+#board li.me {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+/* ---------- Animasi ---------- */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes glow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(251, 191, 36, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .hint li,
+  button.primary {
+    animation: none;
+    opacity: 1;
+  }
 }
