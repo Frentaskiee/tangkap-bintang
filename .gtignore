@@ -1,0 +1,5 @@
+node_modules
+public/js
+public/pkg
+wasm/target
+.wrangler
