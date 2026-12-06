@@ -54,4 +54,6 @@ pub fn next_speed(score: u32) -> f32 {
 
 /// Peluang munculnya bom makin besar seiring skor.
 #[wasm_bindgen]
-pub fn
+pub fn bomb_chance(score: u32) -> f32 {
+    (0.18 + score as f32 * 0.004).min(0.4)
+}
