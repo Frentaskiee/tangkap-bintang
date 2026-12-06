@@ -1,10 +1,28 @@
 import { fetchScores, submitScore } from "./api.js";
-import type { Item, ItemKind, Particle, ScoreRow, WasmApi } from "./types.js";
+import {
+  drawBullet,
+  drawEnemy,
+  drawParticles,
+  drawPlayer,
+  drawPowerUp,
+  drawStars,
+  levelColor,
+} from "./draw.js";
+import type {
+  Bullet,
+  Enemy,
+  Particle,
+  PowerUp,
+  ScoreRow,
+  Star,
+  WasmApi,
+} from "./types.js";
 
 const W = 360;
 const H = 560;
 const MAX_LIVES = 3;
-const BEST_KEY = "tangkap-bintang-best";
+const MAX_LEVEL = 4;
+const BEST_KEY = "kolibri-kosmik-best";
 
 type GameState = "ready" | "playing" | "paused" | "over";
 
@@ -21,14 +39,21 @@ async function loadWasm(): Promise<WasmApi> {
   return mod;
 }
 
+function enemyColor(kind: number): string {
+  if (kind === 2) return "#fbbf24";
+  if (kind === 1) return "#f472b6";
+  return "#a78bfa";
+}
+
 async function main(): Promise<void> {
   const wasm = await loadWasm();
   const rng = new wasm.Rng(Date.now() >>> 0);
 
   // ---------- Canvas ----------
   const canvas = el<HTMLCanvasElement>("game");
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas tidak didukung");
+  const maybeCtx = canvas.getContext("2d");
+  if (!maybeCtx) throw new Error("Canvas tidak didukung");
+  const ctx: CanvasRenderingContext2D = maybeCtx;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = W * dpr;
   canvas.height = H * dpr;
@@ -38,6 +63,7 @@ async function main(): Promise<void> {
   const $score = el("score");
   const $best = el("best");
   const $lives = el("lives");
+  const $level = el("level");
   const $overlay = el("overlay");
   const $title = el("ov-title");
   const $text = el("ov-text");
@@ -58,20 +84,37 @@ async function main(): Promise<void> {
   let state: GameState = "ready";
   let score = 0;
   let lives = MAX_LIVES;
-  let items: Item[] = [];
+  let level = 1;
+  let enemies: Enemy[] = [];
+  let bullets: Bullet[] = [];
+  let powerups: PowerUp[] = [];
   let particles: Particle[] = [];
   let spawnTimer = 0;
+  let fireTimer = 0;
+  let invuln = 0;
   let elapsed = 0;
   let last = 0;
   let submitted = false;
 
-  const player = { x: W / 2, y: H - 46, w: 76, h: 30 };
+  const player = { x: W / 2, y: H - 70, r: 11 };
   const keys = { left: false, right: false };
+
+  const stars: Star[] = [];
+  for (let i = 0; i < 60; i++) {
+    stars.push({
+      x: rng.next_f32() * W,
+      y: rng.next_f32() * H,
+      speed: 20 + rng.next_f32() * 90,
+      size: 0.6 + rng.next_f32() * 1.6,
+    });
+  }
 
   // ---------- Helper UI ----------
   function updateHud(): void {
     $score.textContent = String(score);
-    $lives.textContent = "❤".repeat(lives) + "♡".repeat(MAX_LIVES - lives);
+    $lives.textContent =
+      "❤".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, MAX_LIVES - lives));
+    $level.textContent = String(level);
   }
 
   function renderBoard(rows: ScoreRow[]): void {
@@ -97,9 +140,14 @@ async function main(): Promise<void> {
   function reset(): void {
     score = 0;
     lives = MAX_LIVES;
-    items = [];
+    level = 1;
+    enemies = [];
+    bullets = [];
+    powerups = [];
     particles = [];
-    spawnTimer = 0.5;
+    spawnTimer = 0.8;
+    fireTimer = 0;
+    invuln = 1;
     elapsed = 0;
     player.x = W / 2;
     updateHud();
@@ -156,72 +204,186 @@ async function main(): Promise<void> {
     void refreshBoard();
   }
 
-  // ---------- Spawn & efek ----------
-  function spawn(): void {
-    const roll = rng.next_f32();
-    let kind: ItemKind = "star";
-    if (roll < wasm.bomb_chance(score)) kind = "bomb";
-    else if (roll > 0.95) kind = "gold";
+  // ---------- Aksi dalam game ----------
+  function burst(x: number, y: number, color: string, count = 10): void {
+    for (let i = 0; i < count; i++) {
+      const a = rng.next_f32() * Math.PI * 2;
+      const s = 40 + rng.next_f32() * 140;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: 0.5,
+        color,
+      });
+    }
+  }
 
-    const r = 13;
-    items.push({
+  function shoot(): void {
+    const dmg = wasm.bullet_damage(level);
+    const r = level >= 4 ? 5 : 3.5;
+    const make = (dx: number, vx: number): void => {
+      bullets.push({ x: player.x + dx, y: player.y - 26, vx, vy: -520, r, dmg, level });
+    };
+    if (level === 1) {
+      make(0, 0);
+    } else if (level === 2) {
+      make(-8, 0);
+      make(8, 0);
+    } else {
+      make(0, 0);
+      make(-8, -90);
+      make(8, 90);
+    }
+  }
+
+  function spawnEnemy(): void {
+    const kind = wasm.enemy_kind(score, rng.next_f32());
+    const r = kind === 2 ? 24 : kind === 1 ? 16 : 13;
+    const hp = wasm.enemy_hp(kind);
+    const margin = r + 10;
+    const baseX = margin + rng.next_f32() * (W - margin * 2);
+    const speedMul = kind === 2 ? 0.5 : kind === 1 ? 0.8 : 1;
+    enemies.push({
       kind,
-      x: r + rng.next_f32() * (W - r * 2),
+      x: baseX,
       y: -r,
+      baseX,
       r,
-      vy: wasm.next_speed(score) * (0.85 + rng.next_f32() * 0.4),
-      spin: rng.next_f32() * Math.PI,
+      vy: wasm.enemy_speed(score) * speedMul * (0.9 + rng.next_f32() * 0.2),
+      hp,
+      maxHp: hp,
+      phase: rng.next_f32() * Math.PI * 2,
+      flash: 0,
     });
   }
 
-  function burst(x: number, y: number, color: string): void {
-    for (let i = 0; i < 10; i++) {
-      const a = rng.next_f32() * Math.PI * 2;
-      const s = 40 + rng.next_f32() * 120;
-      particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5, color });
+  function dropPowerUp(e: Enemy): void {
+    const chance = e.kind === 2 ? 1 : 0.12;
+    if (rng.next_f32() < chance) {
+      powerups.push({
+        x: e.x,
+        y: e.y,
+        r: 9,
+        vy: 80,
+        phase: rng.next_f32() * Math.PI * 2,
+      });
     }
+  }
+
+  function hurtPlayer(): void {
+    lives--;
+    level = Math.max(1, level - 1);
+    invuln = 1.6;
+    burst(player.x, player.y, "#f43f5e", 18);
+    updateHud();
+    if (lives <= 0) endGame();
   }
 
   // ---------- Update ----------
   function update(dt: number): void {
     elapsed += dt;
+    invuln = Math.max(0, invuln - dt);
 
+    // gerak pesawat (keyboard)
     const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    player.x += dir * 360 * dt;
-    player.x = Math.max(player.w / 2, Math.min(W - player.w / 2, player.x));
+    player.x += dir * 340 * dt;
+    player.x = Math.max(30, Math.min(W - 30, player.x));
 
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) {
-      spawn();
-      spawnTimer = Math.max(0.3, 0.85 - score * 0.008);
-    }
-
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i];
-      it.y += it.vy * dt;
-      it.spin += dt * 3;
-
-      const hit = wasm.collide(it.x, it.y, it.r, player.x, player.y, player.w, player.h);
-
-      if (hit) {
-        if (it.kind === "bomb") {
-          lives--;
-          burst(it.x, it.y, "#f43f5e");
-        } else {
-          score += it.kind === "gold" ? 5 : 1;
-          burst(it.x, it.y, it.kind === "gold" ? "#fde047" : "#fbbf24");
-        }
-        items.splice(i, 1);
-        updateHud();
-        if (lives <= 0) {
-          endGame();
-          return;
-        }
-      } else if (it.y - it.r > H) {
-        items.splice(i, 1);
+    // bintang latar
+    for (const s of stars) {
+      s.y += s.speed * dt;
+      if (s.y > H) {
+        s.y = -4;
+        s.x = rng.next_f32() * W;
       }
     }
 
+    // tembak otomatis
+    fireTimer -= dt;
+    if (fireTimer <= 0) {
+      shoot();
+      fireTimer = wasm.fire_interval(level);
+    }
+
+    // munculin musuh
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnEnemy();
+      spawnTimer = wasm.spawn_interval(score);
+    }
+
+    // gerak peluru
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.y < -30 || b.x < -20 || b.x > W + 20) bullets.splice(i, 1);
+    }
+
+    // gerak musuh
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+      e.y += e.vy * dt;
+      e.flash = Math.max(0, e.flash - dt);
+      if (e.kind === 1) {
+        e.x = e.baseX + Math.sin(elapsed * 2.2 + e.phase) * 50;
+        e.x = Math.max(e.r, Math.min(W - e.r, e.x));
+      }
+      if (e.y - e.r * 2 > H) enemies.splice(i, 1);
+    }
+
+    // peluru kena musuh
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const e = enemies[j];
+        if (!wasm.circles_hit(b.x, b.y, b.r, e.x, e.y, e.r)) continue;
+
+        e.hp -= b.dmg;
+        e.flash = 0.08;
+        bullets.splice(i, 1);
+
+        if (e.hp <= 0) {
+          score += wasm.enemy_points(e.kind);
+          burst(e.x, e.y, enemyColor(e.kind), e.kind === 2 ? 28 : 12);
+          dropPowerUp(e);
+          enemies.splice(j, 1);
+          updateHud();
+        }
+        break;
+      }
+    }
+
+    // musuh nabrak pesawat
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+      if (invuln > 0) break;
+      if (wasm.circles_hit(player.x, player.y, player.r, e.x, e.y, e.r * 0.8)) {
+        burst(e.x, e.y, enemyColor(e.kind), 14);
+        enemies.splice(i, 1);
+        hurtPlayer();
+        if (lives <= 0) return;
+      }
+    }
+
+    // power-up
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      p.y += p.vy * dt;
+      if (wasm.circles_hit(player.x, player.y, player.r + 8, p.x, p.y, p.r)) {
+        if (level < MAX_LEVEL) level++;
+        else score += 25;
+        burst(p.x, p.y, levelColor(level), 14);
+        powerups.splice(i, 1);
+        updateHud();
+      } else if (p.y - p.r > H) {
+        powerups.splice(i, 1);
+      }
+    }
+
+    // partikel
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -232,77 +394,15 @@ async function main(): Promise<void> {
   }
 
   // ---------- Gambar ----------
-  function starPath(x: number, y: number, r: number, rot: number): void {
-    ctx!.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const rad = i % 2 === 0 ? r : r * 0.45;
-      const a = rot + (Math.PI / 5) * i - Math.PI / 2;
-      const px = x + Math.cos(a) * rad;
-      const py = y + Math.sin(a) * rad;
-      if (i === 0) ctx!.moveTo(px, py);
-      else ctx!.lineTo(px, py);
-    }
-    ctx!.closePath();
-  }
-
   function draw(): void {
-    if (!ctx) return;
     ctx.clearRect(0, 0, W, H);
-
-    // bintang latar
-    ctx.fillStyle = "rgba(148,163,184,.35)";
-    for (let i = 0; i < 30; i++) {
-      const x = (i * 97) % W;
-      const y = (i * 53 + elapsed * 8 * ((i % 3) + 1)) % H;
-      ctx.fillRect(x, y, 2, 2);
-    }
-
-    for (const it of items) {
-      if (it.kind === "bomb") {
-        ctx.fillStyle = "#1f2937";
-        ctx.strokeStyle = "#64748b";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.strokeStyle = "#fb923c";
-        ctx.beginPath();
-        ctx.moveTo(it.x + it.r * 0.5, it.y - it.r * 0.8);
-        ctx.lineTo(it.x + it.r * 0.9, it.y - it.r * 1.4);
-        ctx.stroke();
-
-        ctx.fillStyle = "#f43f5e";
-        ctx.beginPath();
-        ctx.arc(it.x + it.r * 0.9, it.y - it.r * 1.4, 3, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = it.kind === "gold" ? "#fde047" : "#fbbf24";
-        ctx.shadowColor = ctx.fillStyle;
-        ctx.shadowBlur = it.kind === "gold" ? 16 : 8;
-        starPath(it.x, it.y, it.r, it.spin * 0.3);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      }
-    }
-
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(p.life * 2, 0);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x, p.y, 3, 3);
-    }
-    ctx.globalAlpha = 1;
-
-    // keranjang
-    const bx = player.x - player.w / 2;
-    const by = player.y - player.h / 2;
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.roundRect(bx, by, player.w, player.h, 10);
-    ctx.fill();
-    ctx.fillStyle = "#0ea5e9";
-    ctx.fillRect(bx + 6, by + 6, player.w - 12, 4);
+    drawStars(ctx, stars);
+    for (const p of powerups) drawPowerUp(ctx, p, elapsed);
+    for (const e of enemies) drawEnemy(ctx, e, elapsed);
+    for (const b of bullets) drawBullet(ctx, b);
+    const ghost = invuln > 0 && Math.floor(elapsed * 16) % 2 === 0;
+    drawPlayer(ctx, player.x, player.y, elapsed, level, ghost);
+    drawParticles(ctx, particles);
   }
 
   function loop(now: number): void {
