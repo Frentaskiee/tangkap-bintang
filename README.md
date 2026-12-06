@@ -1,1 +1,0 @@
-# tangkap-bintang
