@@ -26,34 +26,78 @@ impl Rng {
     }
 }
 
-/// Cek apakah item (lingkaran) kena keranjang (kotak).
+/// Cek apakah dua lingkaran bertabrakan.
 #[wasm_bindgen]
-pub fn collide(
-    item_x: f32,
-    item_y: f32,
-    item_r: f32,
-    basket_x: f32,
-    basket_y: f32,
-    basket_w: f32,
-    basket_h: f32,
-) -> bool {
-    let left = basket_x - basket_w / 2.0;
-    let top = basket_y - basket_h / 2.0;
-
-    item_x > left - item_r * 0.5
-        && item_x < left + basket_w + item_r * 0.5
-        && item_y + item_r > top
-        && item_y - item_r < top + basket_h
+pub fn circles_hit(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32) -> bool {
+    let dx = ax - bx;
+    let dy = ay - by;
+    let r = ar + br;
+    dx * dx + dy * dy <= r * r
 }
 
-/// Kecepatan jatuh makin naik seiring skor.
+/// Kecepatan turun musuh makin naik seiring skor.
 #[wasm_bindgen]
-pub fn next_speed(score: u32) -> f32 {
-    (120.0 + score as f32 * 3.0).min(340.0)
+pub fn enemy_speed(score: u32) -> f32 {
+    (90.0 + score as f32 * 0.15).min(260.0)
 }
 
-/// Peluang munculnya bom makin besar seiring skor.
+/// Jeda antar kemunculan musuh makin pendek seiring skor.
 #[wasm_bindgen]
-pub fn bomb_chance(score: u32) -> f32 {
-    (0.18 + score as f32 * 0.004).min(0.4)
+pub fn spawn_interval(score: u32) -> f32 {
+    (1.1 - score as f32 * 0.0006).max(0.35)
+}
+
+/// Pilih jenis musuh: 0 = scout, 1 = penyelinap, 2 = tank.
+#[wasm_bindgen]
+pub fn enemy_kind(score: u32, roll: f32) -> u8 {
+    let tank = ((score as f32 - 150.0).max(0.0) * 0.0004).min(0.25);
+    let zigzag = (0.1 + score as f32 * 0.0006).min(0.4);
+    if roll < tank {
+        2
+    } else if roll < tank + zigzag {
+        1
+    } else {
+        0
+    }
+}
+
+/// Jumlah nyawa tiap jenis musuh.
+#[wasm_bindgen]
+pub fn enemy_hp(kind: u8) -> u32 {
+    match kind {
+        2 => 4,
+        1 => 2,
+        _ => 1,
+    }
+}
+
+/// Poin tiap jenis musuh.
+#[wasm_bindgen]
+pub fn enemy_points(kind: u8) -> u32 {
+    match kind {
+        2 => 40,
+        1 => 20,
+        _ => 10,
+    }
+}
+
+/// Jeda antar tembakan menurut level peluru.
+#[wasm_bindgen]
+pub fn fire_interval(level: u32) -> f32 {
+    match level {
+        1 => 0.35,
+        2 => 0.32,
+        3 => 0.30,
+        _ => 0.22,
+    }
+}
+
+/// Damage peluru menurut level.
+#[wasm_bindgen]
+pub fn bullet_damage(level: u32) -> u32 {
+    if level >= 4 {
+        2
+    } else {
+        1
+    }
 }
