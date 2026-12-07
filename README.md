@@ -21,14 +21,16 @@ npm run deploy
 
 ## Isi game
 
-Pesawat (menu Pesawat): Kolibri, Elang, Badai, Siluman, Petir.
-Tiap pesawat punya nyawa, hitbox, kelincahan, dan jenis peluru sendiri
-(panah, jarum, plasma tembus, rudal pelacak, petir gelombang).
+Selam Samudra: game arcade kapal selam. Tembakan otomatis, tugasmu menghindar.
+
+Kapal selam (menu Pesawat): Kolibri, Hiu, Paus, Siluman, Belut.
+Tiap kapal punya nyawa, hitbox, kelincahan, dan peluru sendiri
+(gelembung, harpun, gelembung besar tembus, torpedo pelacak, sengatan listrik).
 Data dan pola tembakan ada di `src/ships.ts`.
 
-Level (menu Level): 8 level, bos di level 4 dan 8, lalu lanjut tanpa batas
-(bos tiap 4 level). Level berikutnya terbuka setelah level sebelumnya tamat.
-Atur durasi, musuh, dan kecepatan tiap level di `src/levels.ts`.
+Level (menu Level): 15 level, makin cepat dan padat. Bos di akhir level 5
+(Anomali Ikan), 10 (Anomali Marlin), dan 15 (Anomali Kraken), lalu berulang
+tiap 5 level dengan HP lebih besar. Level berikutnya terbuka setelah level
+sebelumnya tamat. Atur musuh, kecepatan, dan HP bos di `src/levels.ts`.
 
-Musuh: serpihan, ubur, nautilus, pemancing, barakuda, cumi, ranjau.
-
+Musuh: teri, ubur, nautilus, pemancing, barakuda, cumi, ranjau.
