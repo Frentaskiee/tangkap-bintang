@@ -13,13 +13,17 @@ import {
   drawEnemyBullet,
   drawFloatTexts,
   drawHudButtons,
+  drawLevelBar,
   drawLevelUp,
   drawParticles,
-  drawPlayer,
   drawPowerUp,
   drawStars,
+  drawWeaponPips,
   levelColor,
 } from "./draw.js";
+import { ENEMIES, LEVEL_COUNT, SHOOTER_KINDS, bossesBefore, levelCfg, pickKind } from "./levels.js";
+import { SHIPS, drawShip, pattern, shipIndex } from "./ships.js";
+import type { ShipDef } from "./ships.js";
 import type {
   Banner,
   Boss,
@@ -36,22 +40,30 @@ import type {
 
 const W = 360;
 const H = 560;
-const MAX_LIVES = 3;
-const MAX_LEVEL = 4;
+const MAX_WEAPON = 4;
 const BEST_KEY = "kolibri-kosmik-best";
 const NAME_KEY = "kolibri-kosmik-name";
 const SOUND_KEY = "kolibri-kosmik-sound";
+const SHIP_KEY = "kolibri-kosmik-ship";
+const LEVEL_KEY = "kolibri-kosmik-level";
+const UNLOCK_KEY = "kolibri-kosmik-unlocked";
 const COMBO_WINDOW = 3; // detik untuk menyambung kombo
-const MAX_SHOOTERS = 2; // batas penembak yang tampil bersamaan
 const MAX_EBULLETS = 160; // batas peluru musuh di layar
 const PLAYER_MIN_Y = H * 0.45; // pesawat boleh naik sampai separuh layar
 const PLAYER_MAX_Y = H - 36;
 const TOUCH_SENS = 1.35; // geser jari sedikit, pesawat bergerak lebih jauh
-const FIRST_BOSS_SCORE = 500;
 
-type GameState = "ready" | "playing" | "paused" | "over";
-type Mode = "ready" | "paused" | "over";
+// Ukuran kanvas pratinjau di menu pesawat
+const PW = 280;
+const PH = 170;
+
+type GameState = "menu" | "playing" | "paused" | "over";
+type View = "home" | "ships" | "levels" | "scores" | "paused" | "over";
+type Phase = "play" | "warn" | "boss" | "clear";
 type Rect = { x: number; y: number; w: number; h: number };
+
+const HEART =
+  '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 5 6.3 5c2 0 3.5 1.1 5.7 3.3C14.2 6.1 15.7 5 17.7 5 21 5 23.1 8.4 21.6 11.8 19.5 16.4 12 21 12 21z"/></svg>';
 
 const store = {
   get(key: string): string | null {
@@ -82,23 +94,11 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
   return node as T;
 }
 
-// Elemen tambahan: kalau tidak ada di HTML, fiturnya dilewati, bukan error.
-function opt<T extends HTMLElement = HTMLElement>(id: string): T | null {
-  return document.getElementById(id) as T | null;
-}
-
 async function loadWasm(): Promise<WasmApi> {
   const url = "../pkg/game_core.js";
   const mod = (await import(url)) as WasmApi;
   await mod.default();
   return mod;
-}
-
-function enemyColor(kind: number): string {
-  if (kind === 3) return "#f87171";
-  if (kind === 2) return "#fbbf24";
-  if (kind === 1) return "#f472b6";
-  return "#a78bfa";
 }
 
 // Pengali skor: x1 di awal, +1 tiap 5 kombo, maksimal x5.
@@ -114,6 +114,58 @@ function vibrate(ms: number): void {
   }
 }
 
+// Bikin peluru dari pola senjata pesawat.
+function buildShots(ship: ShipDef, weapon: number, x: number, y: number, baseDmg: number): Bullet[] {
+  const dmg = Math.max(1, Math.round(baseDmg * ship.dmg));
+  return pattern(ship.id, weapon).map((s) => ({
+    x: x + s.dx,
+    y: y - 30,
+    vx: s.vx,
+    vy: s.vy,
+    r: s.r,
+    dmg,
+    level: weapon,
+    kind: s.kind,
+    accent: ship.accent,
+    pierce: s.pierce ?? 0,
+    homing: s.homing ?? false,
+    wave: s.wave ?? 0,
+    phase: s.phase ?? 0,
+    age: 0,
+    hits: [],
+  }));
+}
+
+// Gerakkan satu peluru. Peluru pelacak membelok ke musuh terdekat di depannya.
+function stepBullet(b: Bullet, dt: number, targets: { x: number; y: number }[]): void {
+  b.age += dt;
+  if (b.wave > 0) b.vx = Math.cos(b.age * 18 + b.phase) * 18 * b.wave;
+  if (b.homing) {
+    const sp = Math.min(Math.hypot(b.vx, b.vy) + 520 * dt, 470);
+    let a = Math.atan2(b.vx, -b.vy);
+    let best: { x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (const t of targets) {
+      if (t.y < -5 || t.y > b.y) continue;
+      const d = (t.x - b.x) ** 2 + (t.y - b.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    if (best) {
+      const want = Math.atan2(best.x - b.x, -(best.y - b.y));
+      const diff = Math.atan2(Math.sin(want - a), Math.cos(want - a));
+      const turn = 4.2 * dt;
+      a += clamp(diff, -turn, turn);
+    }
+    b.vx = Math.sin(a) * sp;
+    b.vy = -Math.cos(a) * sp;
+  }
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+}
+
 async function main(): Promise<void> {
   // ---------- Elemen UI ----------
   const $score = el("score");
@@ -121,18 +173,36 @@ async function main(): Promise<void> {
   const $lives = el("lives");
   const $level = el("level");
   const $overlay = el("overlay");
-  const $title = el("ov-title");
-  const $text = el("ov-text");
-  const $btn = el<HTMLButtonElement>("ov-btn");
+  const $sub = el("ov-text");
+  const $play = el<HTMLButtonElement>("btn-play");
+  const $curShip = el("cur-ship");
+  const $curLevel = el("cur-level");
+  const $sndLabel = el("snd-label");
+  const $sndWave = document.getElementById("snd-wave");
+  const $pauseSound = el<HTMLButtonElement>("btn-pause-sound");
+  const $board = el("board");
   const $form = el<HTMLFormElement>("score-form");
   const $name = el<HTMLInputElement>("name");
-  const $board = el("board");
-  const $sound = opt<HTMLButtonElement>("ov-sound");
-  const $boardWrap = opt<HTMLDetailsElement>("board-wrap");
+  const $overTitle = el("over-title");
+  const $overText = el("over-text");
+
+  const $shipPrev = el<HTMLButtonElement>("ship-prev");
+  const $shipNext = el<HTMLButtonElement>("ship-next");
+  const $shipName = el("ship-name");
+  const $shipRole = el("ship-role");
+  const $stPower = el("st-power");
+  const $stAgile = el("st-agile");
+  const $stHull = el("st-hull");
+  const $stBullet = el("st-bullet");
+  const $pick = el<HTMLButtonElement>("btn-pick");
+  const $levelGrid = el("level-grid");
+  const $levelInfo = el("level-info");
+  const $levelPlay = el<HTMLButtonElement>("btn-level-play");
 
   // Tombol dikunci sampai game selesai dimuat, jadi tidak ada klik yang "hilang".
-  $btn.disabled = true;
-  $btn.textContent = "Memuat…";
+  $play.disabled = true;
+  $levelPlay.disabled = true;
+  $play.textContent = "Memuat…";
 
   const wasm = await loadWasm();
   const rng = new wasm.Rng(Date.now() >>> 0);
@@ -148,15 +218,33 @@ async function main(): Promise<void> {
   canvas.height = H * dpr;
   ctx.scale(dpr, dpr);
 
+  const pvCanvas = el<HTMLCanvasElement>("ship-preview");
+  const pvMaybe = pvCanvas.getContext("2d");
+  if (!pvMaybe) throw new Error("Canvas tidak didukung");
+  const pctx: CanvasRenderingContext2D = pvMaybe;
+  pvCanvas.width = PW * dpr;
+  pvCanvas.height = PH * dpr;
+  pctx.scale(dpr, dpr);
+
   // ---------- State ----------
   let best = parseInt(store.get(BEST_KEY) ?? "0", 10) || 0;
   $best.textContent = String(best);
   $name.value = store.get(NAME_KEY) ?? "";
 
-  let state: GameState = "ready";
+  let selShip = shipIndex(store.get(SHIP_KEY));
+  let unlocked = clamp(parseInt(store.get(UNLOCK_KEY) ?? "1", 10) || 1, 1, LEVEL_COUNT);
+  let selLevel = clamp(parseInt(store.get(LEVEL_KEY) ?? "1", 10) || 1, 1, unlocked);
+  let shipView = selShip; // pesawat yang sedang dilihat di menu
+
+  let state: GameState = "menu";
   let score = 0;
-  let lives = MAX_LIVES;
-  let level = 1;
+  let lives = SHIPS[selShip].lives;
+  let weapon = 1;
+  let level = selLevel;
+  let cfg = levelCfg(level);
+  let levelScore = 0;
+  let phase: Phase = "play";
+  let clearTimer = 0;
   let enemies: Enemy[] = [];
   let bullets: Bullet[] = [];
   let eBullets: EnemyBullet[] = [];
@@ -168,7 +256,7 @@ async function main(): Promise<void> {
   let spawnTimer = 0;
   let fireTimer = 0;
   let invuln = 0;
-  let upFlash = 0; // sisa durasi efek naik level (detik)
+  let upFlash = 0; // sisa durasi efek naik senjata (detik)
   let shake = 0; // sisa getar layar (detik)
   let elapsed = 0;
   let last = performance.now();
@@ -176,12 +264,12 @@ async function main(): Promise<void> {
 
   let boss: Boss | null = null;
   let bossesDefeated = 0;
-  let nextBossScore = FIRST_BOSS_SCORE;
   let bossWarn = 0; // hitung mundur peringatan sebelum boss muncul
   let banner: Banner | null = null;
 
   const player = { x: W / 2, y: H - 70, r: 11, tx: W / 2, ty: H - 70 };
   const keys = { left: false, right: false, up: false, down: false };
+  const pv = { t: 0, fireT: 0, bullets: [] as Bullet[] };
 
   // Bintang latar: titik kecil, makin lambat makin jauh dan makin redup.
   const stars: Star[] = [];
@@ -194,20 +282,31 @@ async function main(): Promise<void> {
     });
   }
 
+  const ship = (): ShipDef => SHIPS[selShip];
+  const progress = (): number => Math.min(levelScore / cfg.goal, 1);
+
   // ---------- Helper UI ----------
   function updateHud(): void {
     $score.textContent = String(score);
-    $lives.textContent =
-      "❤".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, MAX_LIVES - lives));
+    const max = ship().lives;
+    let h = "";
+    for (let i = 0; i < max; i++) {
+      h += i < lives ? HEART : HEART.replace("<svg", '<svg class="off"');
+    }
+    $lives.innerHTML = h;
     $level.textContent = String(level);
   }
 
-  function setMode(mode: Mode): void {
-    $overlay.dataset.mode = mode;
+  function renderHome(): void {
+    $curShip.textContent = ship().name;
+    $curLevel.textContent = String(selLevel);
   }
 
   function syncSoundUi(): void {
-    if ($sound) $sound.textContent = sfx.muted ? "🔇 Suara: mati" : "🔊 Suara: nyala";
+    const on = !sfx.muted;
+    $sndLabel.textContent = on ? "Suara nyala" : "Suara mati";
+    $pauseSound.textContent = on ? "Suara nyala" : "Suara mati";
+    if ($sndWave) $sndWave.style.display = on ? "" : "none";
   }
 
   function toggleSound(): void {
@@ -222,14 +321,14 @@ async function main(): Promise<void> {
     $board.innerHTML = "";
     if (rows.length === 0) {
       const li = document.createElement("li");
-      li.textContent = "Belum ada skor. Jadilah yang pertama!";
+      li.textContent = "Belum ada skor.";
       $board.appendChild(li);
       return;
     }
     const me = ($name.value || store.get(NAME_KEY) || "").trim().toLowerCase();
     for (const row of rows) {
       const li = document.createElement("li");
-      li.textContent = `${row.name} — ${row.score}`;
+      li.textContent = `${row.name} · ${row.score}`;
       if (me && row.name.toLowerCase() === me) li.className = "me";
       $board.appendChild(li);
     }
@@ -243,11 +342,120 @@ async function main(): Promise<void> {
     banner = { text, sub, life, total: life, color };
   }
 
+  // ---------- Menu: pesawat ----------
+  function bars(target: HTMLElement, value: number): void {
+    let h = "";
+    for (let i = 1; i <= 5; i++) h += i <= value ? '<i class="on"></i>' : "<i></i>";
+    target.innerHTML = h;
+  }
+
+  function renderShip(): void {
+    const s = SHIPS[shipView];
+    $shipName.textContent = s.name;
+    $shipRole.textContent = s.role;
+    bars($stPower, s.power);
+    bars($stAgile, s.agile);
+    bars($stHull, s.hull);
+    $stBullet.textContent = s.bullet;
+    ($overlay.querySelector(".stats") as HTMLElement).style.setProperty("--accent", s.accent);
+    $pick.textContent = shipView === selShip ? "Dipakai" : "Pilih";
+    $pick.disabled = shipView === selShip;
+    pv.t = 0;
+    pv.fireT = 0;
+    pv.bullets = [];
+  }
+
+  function moveShip(dir: number): void {
+    shipView = (shipView + dir + SHIPS.length) % SHIPS.length;
+    sfx.unlock();
+    renderShip();
+  }
+
+  function pickShip(): void {
+    selShip = shipView;
+    store.set(SHIP_KEY, SHIPS[selShip].id);
+    reset();
+    showView("home");
+  }
+
+  // Pratinjau: pesawat menembak terus, level senjata berganti tiap beberapa detik.
+  function drawPreview(dt: number): void {
+    const s = SHIPS[shipView];
+    pv.t += dt;
+    const lv = (Math.floor(pv.t / 2.2) % MAX_WEAPON) + 1;
+    const py = PH - 30;
+
+    pctx.clearRect(0, 0, PW, PH);
+    pv.fireT -= dt;
+    if (pv.fireT <= 0) {
+      pv.bullets.push(...buildShots(s, lv, PW / 2, py, wasm.bullet_damage(lv)));
+      pv.fireT = wasm.fire_interval(lv) * s.rate;
+    }
+    for (let i = pv.bullets.length - 1; i >= 0; i--) {
+      const b = pv.bullets[i];
+      stepBullet(b, dt, []);
+      if (b.y < -20 || b.x < -20 || b.x > PW + 20 || b.age > 4) pv.bullets.splice(i, 1);
+      else drawBullet(pctx, b);
+    }
+    drawShip(pctx, s.id, PW / 2, py + Math.sin(pv.t * 2) * 3, pv.t, lv, false);
+
+    pctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+    pctx.font = "600 11px system-ui, sans-serif";
+    pctx.textAlign = "left";
+    pctx.fillText(`Senjata ${lv}`, 10, 18);
+  }
+
+  // ---------- Menu: level ----------
+  function renderLevels(): void {
+    $levelGrid.innerHTML = "";
+    for (let i = 1; i <= LEVEL_COUNT; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = String(i);
+      b.dataset.level = String(i);
+      b.disabled = i > unlocked;
+      if (i === selLevel) b.classList.add("sel");
+      if (levelCfg(i).boss) b.classList.add("boss");
+      $levelGrid.appendChild(b);
+    }
+    const c = levelCfg(selLevel);
+    $levelInfo.textContent = `Level ${selLevel} · ${c.name}${c.boss ? " · Bos" : ""}`;
+  }
+
+  function selectLevel(n: number): void {
+    selLevel = clamp(n, 1, unlocked);
+    store.set(LEVEL_KEY, String(selLevel));
+    reset();
+    renderLevels();
+  }
+
+  // ---------- Pindah layar menu ----------
+  function showView(v: View): void {
+    if (v === "home" || v === "ships" || v === "levels" || v === "scores") {
+      if (state !== "playing" && state !== "paused") state = "menu";
+    }
+    if (v === "home" && (enemies.length > 0 || eBullets.length > 0 || boss)) reset();
+    $overlay.dataset.view = v;
+    $overlay.classList.remove("hidden");
+    if (v === "home") renderHome();
+    if (v === "ships") {
+      shipView = selShip;
+      renderShip();
+    }
+    if (v === "levels") renderLevels();
+    if (v === "scores") void refreshBoard();
+  }
+
   // ---------- Alur game ----------
   function reset(): void {
     score = 0;
-    lives = MAX_LIVES;
-    level = 1;
+    lives = ship().lives;
+    weapon = 1;
+    level = selLevel;
+    cfg = levelCfg(level);
+    levelScore = 0;
+    phase = "play";
+    clearTimer = 0;
     enemies = [];
     bullets = [];
     eBullets = [];
@@ -257,8 +465,7 @@ async function main(): Promise<void> {
     combo = 0;
     comboTimer = 0;
     boss = null;
-    bossesDefeated = 0;
-    nextBossScore = FIRST_BOSS_SCORE;
+    bossesDefeated = bossesBefore(level);
     bossWarn = 0;
     banner = null;
     spawnTimer = 0.8;
@@ -267,17 +474,30 @@ async function main(): Promise<void> {
     upFlash = 0;
     shake = 0;
     elapsed = 0;
+    player.r = ship().hit;
     player.x = player.tx = W / 2;
     player.y = player.ty = H - 70;
     sfx.setIntense(false);
     updateHud();
   }
 
+  function startLevel(n: number): void {
+    level = n;
+    cfg = levelCfg(n);
+    levelScore = 0;
+    phase = "play";
+    spawnTimer = 1.2;
+    showBanner(`LEVEL ${n}`, cfg.name, "#67e8f9", 2.2);
+    updateHud();
+  }
+
   function start(): void {
+    (document.activeElement as HTMLElement | null)?.blur();
     sfx.unlock();
     reset();
     state = "playing";
     $overlay.classList.add("hidden");
+    startLevel(selLevel);
     sfx.start();
     sfx.startMusic();
   }
@@ -288,12 +508,7 @@ async function main(): Promise<void> {
     keys.left = keys.right = keys.up = keys.down = false;
     sfx.stopMusic();
     sfx.pause();
-    $title.textContent = "Dijeda";
-    $text.textContent = "Santai dulu. Lanjut kapan aja, nggak ada yang ketinggalan.";
-    $btn.textContent = "▶ Lanjut";
-    $form.classList.add("hidden");
-    setMode("paused");
-    $overlay.classList.remove("hidden");
+    showView("paused");
   }
 
   function resume(): void {
@@ -304,33 +519,30 @@ async function main(): Promise<void> {
     sfx.startMusic();
   }
 
-  function onPrimary(): void {
-    if (state === "playing") return;
-    if (state === "paused") resume();
-    else start();
+  function toMenu(): void {
+    state = "menu";
+    sfx.stopMusic();
+    reset();
+    showView("home");
   }
 
   function endGame(): void {
     state = "over";
     sfx.stopMusic();
     sfx.over();
-    if (score > best) {
+    const record = score > 0 && score > best;
+    if (record) {
       best = score;
       $best.textContent = String(best);
       store.set(BEST_KEY, String(best));
     }
     submitted = false;
-    $title.textContent = "Game Over";
-    $text.textContent =
-      score > 0 && score >= best
-        ? `Rekor baru: ${score}! 🎉`
-        : `Skor lu: ${score} · Rekor: ${best}`;
-    $btn.textContent = "Main lagi";
+    $overTitle.textContent = "Game over";
+    $overText.textContent = record
+      ? `Rekor baru: ${score} · Level ${level}`
+      : `Skor ${score} · Rekor ${best} · Level ${level}`;
     $form.classList.toggle("hidden", score === 0);
-    setMode("over");
-    if ($boardWrap) $boardWrap.open = true;
-    $overlay.classList.remove("hidden");
-    void refreshBoard();
+    showView("over");
   }
 
   // ---------- Aksi dalam game ----------
@@ -338,14 +550,7 @@ async function main(): Promise<void> {
     for (let i = 0; i < count; i++) {
       const a = rng.next_f32() * Math.PI * 2;
       const s = 40 + rng.next_f32() * 140;
-      particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * s,
-        vy: Math.sin(a) * s,
-        life: 0.5,
-        color,
-      });
+      particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5, color });
     }
   }
 
@@ -358,28 +563,16 @@ async function main(): Promise<void> {
     const mult = comboMultiplier(combo);
     const gained = basePoints * mult;
     score += gained;
+    levelScore += gained;
     combo++;
     comboTimer = COMBO_WINDOW;
     popup(x, y - 14, mult > 1 ? `+${gained} x${mult}` : `+${gained}`, color);
   }
 
   function shoot(): void {
-    const dmg = wasm.bullet_damage(level);
-    const r = level >= 4 ? 5 : 3.5;
-    const make = (dx: number, vx: number): void => {
-      bullets.push({ x: player.x + dx, y: player.y - 26, vx, vy: -520, r, dmg, level });
-    };
-    if (level === 1) {
-      make(0, 0);
-    } else if (level === 2) {
-      make(-8, 0);
-      make(8, 0);
-    } else {
-      make(0, 0);
-      make(-8, -90);
-      make(8, 90);
-    }
-    sfx.shoot(level);
+    const shots = buildShots(ship(), weapon, player.x, player.y, wasm.bullet_damage(weapon));
+    for (const b of shots) bullets.push(b);
+    sfx.shoot(weapon, shots[0]?.kind);
   }
 
   // Peluru musuh. angle diukur dari arah lurus ke bawah (0 = bawah).
@@ -393,44 +586,53 @@ async function main(): Promise<void> {
   }
 
   // ---------- Musuh biasa ----------
+  function enemySpeed(): number {
+    return Math.min((95 + (level - 1) * 9 + progress() * 25) * cfg.speed, 260);
+  }
+
+  function spawnInterval(): number {
+    return cfg.interval * (1 - progress() * 0.15);
+  }
+
   function makeEnemy(kind: number, x: number, y: number, vy?: number, vx = 0): Enemy {
-    const r = kind === 3 ? 15 : kind === 2 ? 24 : kind === 1 ? 16 : 13;
-    const hp = wasm.enemy_hp(kind);
-    const speedMul = kind === 3 ? 0.7 : kind === 2 ? 0.5 : kind === 1 ? 0.8 : 1;
+    const def = ENEMIES[kind];
     const e: Enemy = {
       kind,
       x,
       y,
       baseX: x,
-      r,
-      vy: vy ?? wasm.enemy_speed(score) * speedMul * (0.9 + rng.next_f32() * 0.2),
+      r: def.r,
+      vy: vy ?? enemySpeed() * def.speed * (0.9 + rng.next_f32() * 0.2),
       vx,
-      hp,
-      maxHp: hp,
+      hp: def.hp,
+      maxHp: def.hp,
       phase: rng.next_f32() * Math.PI * 2,
       flash: 0,
       fireCd: 0.9,
-      holdY: 70 + rng.next_f32() * 70,
+      holdY: kind === 4 ? 50 + rng.next_f32() * 80 : 70 + rng.next_f32() * 70,
       dwell: 6 + rng.next_f32() * 2,
+      mode: 0,
+      timer: 0,
     };
     enemies.push(e);
     return e;
   }
 
   function spawnEnemy(): void {
-    let kind = wasm.enemy_kind(score, rng.next_f32());
+    let kind = pickKind(cfg, rng.next_f32());
     // jangan sampai layar penuh penembak
-    if (kind === 3 && enemies.filter((en) => en.kind === 3).length >= MAX_SHOOTERS) {
-      kind = 0;
+    if (SHOOTER_KINDS.includes(kind)) {
+      const n = enemies.filter((en) => SHOOTER_KINDS.includes(en.kind)).length;
+      if (n >= cfg.shooters) kind = 0;
     }
-    const r = kind === 3 ? 15 : kind === 2 ? 24 : kind === 1 ? 16 : 13;
+    const r = ENEMIES[kind].r;
     const margin = r + 30;
     makeEnemy(kind, margin + rng.next_f32() * (W - margin * 2), -r);
   }
 
   // Formasi: sekelompok scout datang bersamaan dengan pola tertentu.
   function formationVy(): number {
-    return wasm.enemy_speed(score) * 0.85;
+    return enemySpeed() * 0.85;
   }
 
   function spawnV(): void {
@@ -456,54 +658,75 @@ async function main(): Promise<void> {
 
   function spawnSweep(): void {
     const fromLeft = rng.next_f32() < 0.5;
-    const vy = wasm.enemy_speed(score) * 0.7;
+    const vy = enemySpeed() * 0.7;
     const vx = fromLeft ? 70 : -70;
     const x0 = fromLeft ? 30 : W - 30;
     for (let i = 0; i < 5; i++) makeEnemy(0, x0, -13 - i * 34, vy, vx);
   }
 
   function spawnWave(): void {
-    const pFormation = score < 80 ? 0 : Math.min(0.25 + score * 0.0004, 0.5);
-    if (rng.next_f32() < pFormation) {
+    if (rng.next_f32() < cfg.formation) {
       const pick = Math.floor(rng.next_f32() * 4);
       if (pick === 0) spawnV();
       else if (pick === 1) spawnRow();
       else if (pick === 2) spawnSnake();
       else spawnSweep();
-      spawnTimer = wasm.spawn_interval(score) * 2.2; // formasi besar, jeda lebih panjang
+      spawnTimer = spawnInterval() * 2.2; // formasi besar, jeda lebih panjang
     } else {
       spawnEnemy();
-      spawnTimer = wasm.spawn_interval(score);
+      spawnTimer = spawnInterval();
     }
   }
 
-  // Penembak membidik posisi pemain saat umpannya menyala.
+  // Penembak membidik posisi pemain. Cumi menembak tiga arah sekaligus.
   function fireEnemy(e: Enemy): void {
     const sx = e.x;
     const sy = e.y + e.r * 1.4;
-    spawnEBullet(sx, sy, aimAngle(sx, sy), Math.min(170 + score * 0.02, 250));
-    burst(sx, sy, "#f87171", 4);
+    const base = aimAngle(sx, sy);
+    const speed = Math.min(170 + (level - 1) * 12, 250);
+    if (e.kind === 5) {
+      for (const o of [-0.35, 0, 0.35]) spawnEBullet(sx, sy, base + o, speed * 0.9, 4.5);
+    } else {
+      spawnEBullet(sx, sy, base, speed);
+    }
+    burst(sx, sy, ENEMIES[e.kind].color, 4);
     sfx.enemyShot();
   }
 
-  function dropPowerUp(e: { kind: number; x: number; y: number }): void {
-    const chance = e.kind === 2 ? 1 : 0.12;
-    if (rng.next_f32() < chance) {
-      powerups.push({
-        x: e.x,
-        y: e.y,
-        r: 9,
-        vy: 80,
-        phase: rng.next_f32() * Math.PI * 2,
-      });
+  // Ranjau pecah jadi cincin peluru saat ditembak hancur.
+  function ranjauBlast(e: Enemy): void {
+    const n = 8;
+    const turn = rng.next_f32() * Math.PI;
+    for (let i = 0; i < n; i++) {
+      spawnEBullet(e.x, e.y, (i / n) * Math.PI * 2 + turn, 115, 4.5);
     }
+    burst(e.x, e.y, "#fb7185", 22);
+    shake = Math.max(shake, 0.12);
+  }
+
+  function dropPowerUp(e: { kind: number; x: number; y: number }): void {
+    const chance = ENEMIES[e.kind]?.drop ?? 0.12;
+    if (rng.next_f32() < chance) {
+      powerups.push({ x: e.x, y: e.y, r: 9, vy: 80, phase: rng.next_f32() * Math.PI * 2 });
+    }
+  }
+
+  function killEnemy(e: Enemy, idx: number): void {
+    const def = ENEMIES[e.kind];
+    award(def.points, e.x, e.y, def.color);
+    burst(e.x, e.y, def.color, e.kind === 2 ? 28 : 12);
+    sfx.explode(e.kind === 2 || e.kind === 6);
+    dropPowerUp(e);
+    enemies.splice(idx, 1);
+    if (e.kind === 6) ranjauBlast(e);
+    updateHud();
   }
 
   function hurtPlayer(): void {
     lives--;
     combo = 0; // kena tembak memutus kombo
     comboTimer = 0;
-    level = Math.max(1, level - 1);
+    weapon = Math.max(1, weapon - 1);
     invuln = 1.6;
     shake = 0.3;
     burst(player.x, player.y, "#f43f5e", 18);
@@ -511,6 +734,29 @@ async function main(): Promise<void> {
     vibrate(60);
     updateHud();
     if (lives <= 0) endGame();
+  }
+
+  // ---------- Level ----------
+  function completeLevel(afterBoss: boolean): void {
+    phase = "clear";
+    clearTimer = 3;
+    const bonus = 50 * level;
+    score += bonus;
+    if (level + 1 > unlocked && level < LEVEL_COUNT) {
+      unlocked = level + 1;
+      store.set(UNLOCK_KEY, String(unlocked));
+    }
+    for (const eb of eBullets) burst(eb.x, eb.y, "#fda4af", 2);
+    eBullets = [];
+    invuln = Math.max(invuln, 2);
+    showBanner(
+      `LEVEL ${level} SELESAI`,
+      afterBoss ? `Kraken tumbang. Bonus +${bonus}` : `Bonus +${bonus}`,
+      "#4ade80",
+      3,
+    );
+    sfx.levelUp();
+    updateHud();
   }
 
   // ---------- Boss ----------
@@ -557,10 +803,10 @@ async function main(): Promise<void> {
     b.t += dt;
     b.flash = Math.max(0, b.flash - dt);
     const ratio = b.hp / b.maxHp;
-    const phase = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
-    if (phase !== b.phase) {
-      b.phase = phase;
-      showBanner(phase === 2 ? "FASE 2" : "FASE 3", "Kraken makin marah!", "#fb923c", 1.6);
+    const ph = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
+    if (ph !== b.phase) {
+      b.phase = ph;
+      showBanner(ph === 2 ? "FASE 2" : "FASE 3", "Kraken marah!", "#fb923c", 1.6);
       burst(b.x, b.y, "#fb923c", 30);
       shake = 0.35;
     }
@@ -609,17 +855,16 @@ async function main(): Promise<void> {
     eBullets = [];
     dropPowerUp({ kind: 2, x: b.x - 24, y: b.y });
     dropPowerUp({ kind: 2, x: b.x + 24, y: b.y });
-    if (lives < MAX_LIVES) {
+    if (lives < ship().lives) {
       lives++;
-      popup(player.x, player.y - 30, "+1 NYAWA", "#4ade80");
+      popup(player.x, player.y - 30, "+1 nyawa", "#4ade80");
       updateHud();
     }
-    nextBossScore = score + 600 + bossesDefeated * 300;
     shake = 0.7;
     sfx.bossDie();
     sfx.setIntense(false);
     vibrate(150);
-    showBanner("KRAKEN TUMBANG!", "Bonus +500 dan satu nyawa", "#fbbf24", 3);
+    completeLevel(true);
   }
 
   // ---------- Update ----------
@@ -659,7 +904,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // Dipakai saat layar sambutan / game over: latar tetap hidup.
+  // Dipakai saat di menu / game over: latar tetap hidup.
   function idle(dt: number): void {
     elapsed += dt;
     scrollStars(dt);
@@ -676,14 +921,16 @@ async function main(): Promise<void> {
     }
 
     // gerak pesawat: keyboard menggeser target, lalu pesawat menyusul halus
+    const sh = ship();
     const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
     if (dx !== 0 || dy !== 0) {
-      player.tx += dx * 340 * dt;
-      player.ty += dy * 300 * dt;
+      const k = sh.agility / 22;
+      player.tx += dx * 340 * k * dt;
+      player.ty += dy * 300 * k * dt;
       clampTarget();
     }
-    const follow = 1 - Math.exp(-dt * 22);
+    const follow = 1 - Math.exp(-dt * sh.agility);
     player.x += (player.tx - player.x) * follow;
     player.y += (player.ty - player.y) * follow;
 
@@ -693,26 +940,38 @@ async function main(): Promise<void> {
     fireTimer -= dt;
     if (fireTimer <= 0) {
       shoot();
-      fireTimer = wasm.fire_interval(level);
+      fireTimer = wasm.fire_interval(weapon) * sh.rate;
     }
 
-    // jadwal boss
-    if (!boss && bossWarn <= 0 && score >= nextBossScore) {
-      bossWarn = 2.6;
-      showBanner("PERINGATAN!", "Kraken Kosmik mendekat", "#f43f5e", 2.6);
-      sfx.warning();
+    // alur level
+    if (phase === "play" && levelScore >= cfg.goal) {
+      if (cfg.boss) {
+        phase = "warn";
+        bossWarn = 2.6;
+        showBanner("PERINGATAN!", "Kraken Kosmik datang", "#f43f5e", 2.6);
+        sfx.warning();
+      } else {
+        completeLevel(false);
+      }
     }
-    if (bossWarn > 0) {
+    if (phase === "warn") {
       bossWarn -= dt;
-      if (bossWarn <= 0) spawnBoss();
+      if (bossWarn <= 0) {
+        spawnBoss();
+        phase = "boss";
+      }
+    }
+    if (phase === "clear") {
+      clearTimer -= dt;
+      if (clearTimer <= 0) startLevel(level + 1);
     }
 
     // munculin musuh
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
-      if (bossWarn > 0) {
-        spawnTimer = 0.5; // tunggu boss
-      } else if (boss) {
+      if (phase === "warn" || phase === "clear") {
+        spawnTimer = 0.5; // tunggu boss / level berikutnya
+      } else if (phase === "boss") {
         // selama boss, musuh biasa cuma sesekali
         if (enemies.length < 3) makeEnemy(0, 30 + rng.next_f32() * (W - 60), -13);
         spawnTimer = 2.4;
@@ -721,19 +980,20 @@ async function main(): Promise<void> {
       }
     }
 
-    // gerak peluru
+    // gerak peluru (rudal pelacak butuh daftar sasaran)
+    const targets: { x: number; y: number }[] =
+      sh.id === "siluman" ? [...enemies, ...(boss ? [boss] : [])] : [];
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      if (b.y < -30 || b.x < -20 || b.x > W + 20) bullets.splice(i, 1);
+      stepBullet(b, dt, targets);
+      if (b.y < -30 || b.x < -20 || b.x > W + 20 || b.age > 5) bullets.splice(i, 1);
     }
 
     // gerak musuh
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       e.flash = Math.max(0, e.flash - dt);
-      if (e.kind === 3) {
+      if (e.kind === 3 || e.kind === 5) {
         // turun sampai holdY, bertahan sambil menembak, lalu pergi
         if (e.y < e.holdY) {
           e.y += e.vy * dt;
@@ -744,10 +1004,33 @@ async function main(): Promise<void> {
           e.fireCd -= dt;
           if (e.fireCd <= 0) {
             fireEnemy(e);
-            e.fireCd = Math.max(0.9, 1.7 - score * 0.0004);
+            e.fireCd =
+              e.kind === 5
+                ? Math.max(1.4, 2.1 - (level - 1) * 0.05)
+                : Math.max(0.9, 1.6 - (level - 1) * 0.04);
           }
         } else {
           e.y += 150 * dt;
+        }
+      } else if (e.kind === 4) {
+        // barakuda: mendekat, membidik, lalu menyambar lurus
+        if (e.mode === 0) {
+          e.y += e.vy * 1.4 * dt;
+          if (e.y >= e.holdY) {
+            e.mode = 1;
+            e.timer = 0.7;
+          }
+        } else if (e.mode === 1) {
+          e.timer -= dt;
+          if (e.timer <= 0) {
+            const a = aimAngle(e.x, e.y);
+            e.vx = Math.sin(a) * 340;
+            e.vy = Math.cos(a) * 340;
+            e.mode = 2;
+          }
+        } else {
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
         }
       } else {
         e.y += e.vy * dt;
@@ -765,34 +1048,41 @@ async function main(): Promise<void> {
     // peluru kena boss / musuh
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
+      let removed = false;
 
-      if (boss && wasm.circles_hit(b.x, b.y, b.r, boss.x, boss.y, boss.r)) {
-        boss.hp -= b.dmg;
-        boss.flash = 0.06;
-        bullets.splice(i, 1);
+      const bs = boss;
+      if (bs && !b.hits.includes(bs) && wasm.circles_hit(b.x, b.y, b.r, bs.x, bs.y, bs.r)) {
+        bs.hp -= b.dmg;
+        bs.flash = 0.06;
         sfx.hit();
-        if (boss.hp <= 0) killBoss(boss);
-        continue;
+        if (b.pierce > 0) {
+          b.pierce--;
+          b.hits.push(bs);
+        } else {
+          bullets.splice(i, 1);
+          removed = true;
+        }
+        if (bs.hp <= 0) killBoss(bs);
+        if (removed) continue;
       }
 
       for (let j = enemies.length - 1; j >= 0; j--) {
         const e = enemies[j];
+        if (b.hits.includes(e)) continue;
         if (!wasm.circles_hit(b.x, b.y, b.r, e.x, e.y, e.r)) continue;
 
         e.hp -= b.dmg;
         e.flash = 0.08;
-        bullets.splice(i, 1);
         sfx.hit();
-
-        if (e.hp <= 0) {
-          award(wasm.enemy_points(e.kind), e.x, e.y, enemyColor(e.kind));
-          burst(e.x, e.y, enemyColor(e.kind), e.kind === 2 ? 28 : 12);
-          sfx.explode(e.kind === 2);
-          dropPowerUp(e);
-          enemies.splice(j, 1);
-          updateHud();
+        const pierced = b.pierce > 0;
+        if (pierced) {
+          b.pierce--;
+          b.hits.push(e);
+        } else {
+          bullets.splice(i, 1);
         }
-        break;
+        if (e.hp <= 0) killEnemy(e, j);
+        if (!pierced) break;
       }
     }
 
@@ -801,7 +1091,7 @@ async function main(): Promise<void> {
       const e = enemies[i];
       if (invuln > 0) break;
       if (wasm.circles_hit(player.x, player.y, player.r, e.x, e.y, e.r * 0.8)) {
-        burst(e.x, e.y, enemyColor(e.kind), 14);
+        burst(e.x, e.y, ENEMIES[e.kind].color, 14);
         enemies.splice(i, 1);
         hurtPlayer();
         if (lives <= 0) return;
@@ -836,8 +1126,8 @@ async function main(): Promise<void> {
       const p = powerups[i];
       p.y += p.vy * dt;
       if (wasm.circles_hit(player.x, player.y, player.r + 8, p.x, p.y, p.r)) {
-        if (level < MAX_LEVEL) {
-          level++;
+        if (weapon < MAX_WEAPON) {
+          weapon++;
           upFlash = 0.8;
           sfx.levelUp();
         } else {
@@ -845,7 +1135,7 @@ async function main(): Promise<void> {
           popup(p.x, p.y - 12, "+25", "#bef264");
           sfx.pickup();
         }
-        burst(p.x, p.y, levelColor(level), 14);
+        burst(p.x, p.y, levelColor(weapon), 14);
         powerups.splice(i, 1);
         updateHud();
       } else if (p.y - p.r > H) {
@@ -876,13 +1166,18 @@ async function main(): Promise<void> {
     for (const b of eBullets) drawEnemyBullet(ctx, b, elapsed);
 
     const ghost = invuln > 0 && Math.floor(elapsed * 16) % 2 === 0;
-    const idleBob = state === "ready" || state === "over" ? Math.sin(elapsed * 2) * 5 : 0;
-    drawPlayer(ctx, player.x, player.y + idleBob, elapsed, level, ghost);
-    if (upFlash > 0) drawLevelUp(ctx, player.x, player.y, 1 - upFlash / 0.8, level);
+    const idleBob = state === "menu" || state === "over" ? Math.sin(elapsed * 2) * 5 : 0;
+    drawShip(ctx, ship().id, player.x, player.y + idleBob, elapsed, weapon, ghost);
+    if (upFlash > 0) drawLevelUp(ctx, player.x, player.y, 1 - upFlash / 0.8, weapon);
     drawFloatTexts(ctx, floats);
     ctx.restore();
 
     // lapisan HUD tidak ikut bergetar
+    if (state === "playing" || state === "paused") {
+      const ratio = phase === "play" ? progress() : 1;
+      drawLevelBar(ctx, W, ratio, phase === "boss" || phase === "warn" ? "#f43f5e" : "#67e8f9");
+      drawWeaponPips(ctx, H, weapon);
+    }
     drawCombo(ctx, W, combo, comboMultiplier(combo), comboTimer / COMBO_WINDOW);
     if (boss) drawBossBar(ctx, boss);
     if (banner) drawBanner(ctx, W, H, banner);
@@ -896,6 +1191,7 @@ async function main(): Promise<void> {
     if (state === "playing") update(dt);
     else if (state !== "paused") idle(dt);
     draw();
+    if ($overlay.dataset.view === "ships" && !$overlay.classList.contains("hidden")) drawPreview(dt);
     requestAnimationFrame(frame);
   }
 
@@ -916,7 +1212,8 @@ async function main(): Promise<void> {
   canvas.addEventListener("pointerdown", (e) => {
     const p = toLogical(e);
     sfx.unlock();
-    if (state === "playing" && inRect(p.x, p.y, PAUSE_BTN)) {
+    if (state !== "playing") return;
+    if (inRect(p.x, p.y, PAUSE_BTN)) {
       pause();
       return;
     }
@@ -924,7 +1221,6 @@ async function main(): Promise<void> {
       toggleSound();
       return;
     }
-    if (state !== "playing") return;
     if (e.pointerType === "mouse") {
       player.tx = p.x;
       player.ty = p.y - 28;
@@ -976,8 +1272,26 @@ async function main(): Promise<void> {
     S: "down",
   };
 
+  const currentView = (): string => $overlay.dataset.view ?? "home";
+  const menuOpen = (): boolean => !$overlay.classList.contains("hidden");
+
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement) return;
+
+    // menu pesawat: panah kiri/kanan ganti pesawat
+    if (menuOpen() && currentView() === "ships") {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        moveShip(-1);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        moveShip(1);
+        return;
+      }
+    }
+
     const dir = KEY_MAP[e.key];
     if (dir) {
       keys[dir] = true;
@@ -986,8 +1300,10 @@ async function main(): Promise<void> {
     }
     if (e.key === "Escape" || e.key === "p" || e.key === "P") {
       e.preventDefault();
+      const v = currentView();
       if (state === "playing") pause();
       else if (state === "paused") resume();
+      else if (v === "ships" || v === "levels" || v === "scores") showView("home");
       return;
     }
     if (e.key === "m" || e.key === "M") {
@@ -995,6 +1311,7 @@ async function main(): Promise<void> {
       return;
     }
     if ((e.key === " " || e.key === "Enter") && state !== "playing") {
+      if (e.target instanceof HTMLButtonElement) return; // biarkan tombol bekerja sendiri
       e.preventDefault();
       onPrimary();
     }
@@ -1009,16 +1326,50 @@ async function main(): Promise<void> {
     if (document.hidden) pause();
   });
 
-  // ---------- Input: layar sambutan ----------
-  $btn.addEventListener("click", onPrimary);
-  $sound?.addEventListener("click", toggleSound);
+  // ---------- Input: menu ----------
+  function onPrimary(): void {
+    const v = currentView();
+    if (state === "playing") return;
+    if (state === "paused") resume();
+    else if (v === "ships") {
+      if (shipView !== selShip) pickShip();
+    } else start();
+  }
 
-  // Ketuk di mana saja pada kartu sambutan / jeda untuk lanjut.
+  $play.addEventListener("click", start);
+  $levelPlay.addEventListener("click", () => {
+    selectLevel(selLevel);
+    start();
+  });
+  el("btn-resume").addEventListener("click", resume);
+  el("btn-quit").addEventListener("click", toMenu);
+  el("btn-retry").addEventListener("click", start);
+  el("btn-menu").addEventListener("click", toMenu);
+  el("btn-over-board").addEventListener("click", () => showView("scores"));
+  el("btn-sound").addEventListener("click", toggleSound);
+  $pauseSound.addEventListener("click", toggleSound);
+  $shipPrev.addEventListener("click", () => moveShip(-1));
+  $shipNext.addEventListener("click", () => moveShip(1));
+  $pick.addEventListener("click", pickShip);
+
+  $levelGrid.addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest("button");
+    if (!b || b.disabled) return;
+    sfx.unlock();
+    selectLevel(parseInt(b.dataset.level ?? "1", 10));
+  });
+
+  // Tombol dengan data-go pindah ke layar lain (beranda, pesawat, level, skor).
   $overlay.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
-    if (target.closest("form, details, button, a, input")) return;
-    const mode = $overlay.dataset.mode;
-    if (mode === "ready" || mode === "paused") onPrimary();
+    const go = target.closest<HTMLElement>("[data-go]");
+    if (go) {
+      sfx.unlock();
+      showView(go.dataset.go as View);
+      return;
+    }
+    // ketuk di area kosong kartu jeda untuk lanjut
+    if (currentView() === "paused" && !target.closest("button")) resume();
   });
 
   $form.addEventListener("submit", async (e) => {
@@ -1031,10 +1382,10 @@ async function main(): Promise<void> {
     store.set(NAME_KEY, name);
     const ok = await submitScore(name, score);
     if (ok) {
-      $text.textContent = "Skor terkirim! 🎉";
+      $overText.textContent = "Skor terkirim.";
       $form.classList.add("hidden");
     } else {
-      $text.textContent = "Gagal kirim skor, coba lagi.";
+      $overText.textContent = "Gagal kirim, coba lagi.";
       submitted = false;
     }
     await refreshBoard();
@@ -1042,10 +1393,11 @@ async function main(): Promise<void> {
 
   // ---------- Mulai ----------
   reset();
-  setMode("ready");
+  showView("home");
   syncSoundUi();
-  $btn.disabled = false;
-  $btn.textContent = "Mulai";
+  $play.disabled = false;
+  $levelPlay.disabled = false;
+  $play.textContent = "Main";
   void refreshBoard();
   last = performance.now();
   requestAnimationFrame(frame);
@@ -1054,8 +1406,8 @@ async function main(): Promise<void> {
 main().catch((err) => {
   console.error(err);
   const msg = document.getElementById("ov-text");
-  if (msg) msg.textContent = "Gagal memuat game. Coba muat ulang halaman.";
-  const btn = document.getElementById("ov-btn") as HTMLButtonElement | null;
+  if (msg) msg.textContent = "Gagal memuat game. Muat ulang halaman.";
+  const btn = document.getElementById("btn-play") as HTMLButtonElement | null;
   if (btn) {
     btn.disabled = false;
     btn.textContent = "Muat ulang";

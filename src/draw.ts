@@ -253,7 +253,10 @@ export function drawEnemy(ctx: Ctx, e: Enemy, t: number): void {
   ctx.save();
   ctx.translate(e.x, e.y);
   const hit = e.flash > 0;
-  if (e.kind === 3) drawPemancing(ctx, e, t, hit);
+  if (e.kind === 6) drawRanjau(ctx, e, t, hit);
+  else if (e.kind === 5) drawCumi(ctx, e, t, hit);
+  else if (e.kind === 4) drawBarakuda(ctx, e, t, hit);
+  else if (e.kind === 3) drawPemancing(ctx, e, t, hit);
   else if (e.kind === 2) drawNautilus(ctx, e, t, hit);
   else if (e.kind === 1) drawUbur(ctx, e, t, hit);
   else drawSerpihan(ctx, e, t, hit);
@@ -417,6 +420,165 @@ function drawPemancing(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
   ctx.fill();
 }
 
+// Barakuda: ikan pemburu. Berhenti sebentar dan matanya berkedip merah, lalu
+// menyambar lurus ke arah pemain. Menghindar ke samping saat dia membidik.
+function drawBarakuda(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
+  const r = e.r;
+  if (e.mode === 2) ctx.rotate(Math.atan2(-e.vx, e.vy));
+  const lock = e.mode === 1;
+  const blink = lock && Math.sin(t * 34) > 0;
+
+  if (e.mode === 2) {
+    const tg = ctx.createLinearGradient(0, 0, 0, -r * 5);
+    tg.addColorStop(0, "rgba(147, 197, 253, 0.5)");
+    tg.addColorStop(1, "rgba(147, 197, 253, 0)");
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.5, 0);
+    ctx.lineTo(0, -r * 5);
+    ctx.lineTo(r * 0.5, 0);
+    ctx.fill();
+  }
+
+  ctx.shadowColor = lock ? "#f87171" : "#60a5fa";
+  ctx.shadowBlur = lock ? 16 : 10;
+  ctx.fillStyle = hit ? "#ffffff" : "#1e3a8a";
+  ctx.strokeStyle = "#93c5fd";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, r * 1.7);
+  ctx.quadraticCurveTo(r * 0.9, r * 0.4, r * 0.35, -r * 0.7);
+  ctx.lineTo(r * 0.9, -r * 1.4);
+  ctx.lineTo(0, -r * 1.0);
+  ctx.lineTo(-r * 0.9, -r * 1.4);
+  ctx.lineTo(-r * 0.35, -r * 0.7);
+  ctx.quadraticCurveTo(-r * 0.9, r * 0.4, 0, r * 1.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(191, 219, 254, 0.6)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, r * 1.3);
+  ctx.lineTo(0, -r * 0.6);
+  ctx.stroke();
+
+  ctx.fillStyle = blink || e.mode === 2 ? "#f87171" : "#fde047";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(side * r * 0.28, r * 0.55, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Cumi: penembak tiga arah. Ujung tentakel menyala sebelum menembak.
+function drawCumi(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
+  const r = e.r;
+  const charge = e.fireCd > 0 && e.fireCd < 0.6 ? 1 - e.fireCd / 0.6 : 0;
+  ctx.shadowColor = "#818cf8";
+  ctx.shadowBlur = 14;
+
+  // tentakel
+  ctx.strokeStyle = hit ? "#ffffff" : "#6366f1";
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  for (let i = -2; i <= 2; i++) {
+    const sx = i * r * 0.26;
+    const sway = Math.sin(t * 4 + i * 1.1 + e.phase) * 4;
+    ctx.beginPath();
+    ctx.moveTo(sx, r * 0.5);
+    ctx.quadraticCurveTo(sx + sway, r * 1.1, sx * 1.6 + sway * 0.5, r * 1.6);
+    ctx.stroke();
+  }
+
+  // sirip atas
+  ctx.fillStyle = hit ? "#ffffff" : "#4338ca";
+  ctx.strokeStyle = "#a5b4fc";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.9);
+  ctx.lineTo(r * 0.9, -r * 0.7);
+  ctx.lineTo(-r * 0.9, -r * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // mantel
+  ctx.fillStyle = hit ? "#ffffff" : "#312e81";
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.2, r * 0.7, r * 1.0, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#67e8f9";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(side * r * 0.3, -r * 0.1, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // tiga titik bidik menyala
+  if (charge > 0) {
+    ctx.shadowColor = "#a5f3fc";
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = `rgba(207, 250, 254, ${0.3 + charge * 0.7})`;
+    for (const k of [-1, 0, 1]) {
+      ctx.beginPath();
+      ctx.arc(k * r * 0.55, r * 1.55, 2 + charge * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// Ranjau: bola berduri yang meledak jadi cincin peluru saat dihancurkan.
+function drawRanjau(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
+  const r = e.r;
+  const on = Math.sin(t * 6 + e.phase) > 0;
+
+  // rantai pendek di atas
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(0, -r - 10);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.rotate(t * 0.8 + e.phase);
+  ctx.fillStyle = hit ? "#ffffff" : "#94a3b8";
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(-3.2, -r + 1);
+    ctx.lineTo(0, -r - 7);
+    ctx.lineTo(3.2, -r + 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 1, 0, 0, r);
+  g.addColorStop(0, hit ? "#ffffff" : "#64748b");
+  g.addColorStop(1, hit ? "#ffffff" : "#1e293b");
+  ctx.fillStyle = g;
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowColor = "#f43f5e";
+  ctx.shadowBlur = on ? 14 : 2;
+  ctx.fillStyle = on ? "#fb7185" : "#7f1d1d";
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawNautilus(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
   const r = e.r;
   const damage = 1 - e.hp / e.maxHp;
@@ -479,6 +641,14 @@ function drawNautilus(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
 // menyebar miring), dengan ekor cahaya. Bentuk berubah tiap level:
 //  Lv1 anak panah, Lv2 kapsul, Lv3 bilah plasma, Lv4 komet.
 export function drawBullet(ctx: Ctx, b: Bullet): void {
+  if (b.kind === "needle") drawNeedle(ctx, b);
+  else if (b.kind === "plasma") drawPlasma(ctx, b, performance.now() / 1000);
+  else if (b.kind === "missile") drawMissile(ctx, b);
+  else if (b.kind === "bolt") drawBolt(ctx, b);
+  else drawArrow(ctx, b);
+}
+
+function drawArrow(ctx: Ctx, b: Bullet): void {
   const c = levelColor(b.level);
   const r = b.r;
   ctx.save();
@@ -534,6 +704,143 @@ export function drawBullet(ctx: Ctx, b: Bullet): void {
   ctx.beginPath();
   ctx.ellipse(0, -r * 0.4, r * 0.35, r * 1.1, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+// Jarum (Elang): tipis dan sangat cepat, ekornya panjang.
+function drawNeedle(ctx: Ctx, b: Bullet): void {
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(Math.atan2(b.vx, -b.vy));
+  const tg = ctx.createLinearGradient(0, 0, 0, 30);
+  tg.addColorStop(0, b.accent);
+  tg.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.globalAlpha = 0.6;
+  ctx.fillStyle = tg;
+  ctx.fillRect(-r * 0.45, 0, r * 0.9, 30);
+  ctx.globalAlpha = 1;
+  ctx.shadowColor = b.accent;
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = b.accent;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 5);
+  ctx.lineTo(r * 0.8, 0);
+  ctx.lineTo(0, r * 2);
+  ctx.lineTo(-r * 0.8, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(-r * 0.25, -r * 3, r * 0.5, r * 4);
+  ctx.restore();
+}
+
+// Plasma (Badai): bola besar berpijar dengan cincin berputar.
+function drawPlasma(ctx: Ctx, b: Bullet, t: number): void {
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.shadowColor = b.accent;
+  ctx.shadowBlur = 16;
+  const g = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 1.5);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.35, "#fed7aa");
+  g.addColorStop(0.7, b.accent);
+  g.addColorStop(1, "rgba(251, 146, 60, 0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255, 237, 213, 0.85)";
+  ctx.lineWidth = 1.4;
+  ctx.rotate(t * 8);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.1, 0, Math.PI * 1.4);
+  ctx.stroke();
+  // peluru yang bisa menembus punya cincin luar
+  if (b.pierce > 0) {
+    ctx.rotate(-t * 14);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, Math.PI, Math.PI * 2.4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Rudal (Siluman): badan kecil dengan sirip dan asap, menghadap arah geraknya.
+function drawMissile(ctx: Ctx, b: Bullet): void {
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(Math.atan2(b.vx, -b.vy));
+  const tg = ctx.createLinearGradient(0, 0, 0, 26);
+  tg.addColorStop(0, "rgba(233, 213, 255, 0.8)");
+  tg.addColorStop(1, "rgba(192, 132, 252, 0)");
+  ctx.fillStyle = tg;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.6, r * 2);
+  ctx.lineTo(0, 26);
+  ctx.lineTo(r * 0.6, r * 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = b.accent;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = "#f5f3ff";
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 3);
+  ctx.lineTo(r * 0.8, -r);
+  ctx.lineTo(r * 0.8, r * 2);
+  ctx.lineTo(-r * 0.8, r * 2);
+  ctx.lineTo(-r * 0.8, -r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = b.accent;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.8, r * 0.6);
+  ctx.lineTo(-r * 2, r * 2.4);
+  ctx.lineTo(-r * 0.8, r * 2);
+  ctx.moveTo(r * 0.8, r * 0.6);
+  ctx.lineTo(r * 2, r * 2.4);
+  ctx.lineTo(r * 0.8, r * 2);
+  ctx.fill();
+  ctx.fillRect(-r * 0.8, -r, r * 1.6, r * 0.7);
+  ctx.restore();
+}
+
+// Petir (Petir): garis zigzag bercahaya.
+function drawBolt(ctx: Ctx, b: Bullet): void {
+  const r = b.r;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(Math.atan2(b.vx, -b.vy));
+  const pts: [number, number][] = [
+    [0, -r * 3.4],
+    [r * 0.9, -r * 1.6],
+    [-r * 0.9, -r * 0.2],
+    [r * 0.8, r * 1.4],
+    [0, r * 3.2],
+  ];
+  const line = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  };
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.shadowColor = b.accent;
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = b.accent;
+  ctx.lineWidth = r * 1.1;
+  line();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#fffbeb";
+  ctx.lineWidth = r * 0.4;
+  line();
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -767,6 +1074,28 @@ export function drawBanner(ctx: Ctx, w: number, h: number, bn: Banner): void {
   ctx.strokeText(bn.sub, w / 2, h * 0.32 + 24);
   ctx.fillStyle = "#e2e8f0";
   ctx.fillText(bn.sub, w / 2, h * 0.32 + 24);
+  ctx.restore();
+}
+
+// ---------- Penanda level dan senjata ----------
+export function drawLevelBar(ctx: Ctx, w: number, ratio: number, color: string): void {
+  ctx.save();
+  ctx.fillStyle = "rgba(148, 163, 184, 0.18)";
+  ctx.fillRect(0, 0, w, 3);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, w * Math.max(0, Math.min(1, ratio)), 3);
+  ctx.restore();
+}
+
+export function drawWeaponPips(ctx: Ctx, h: number, weapon: number): void {
+  ctx.save();
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.fillStyle = "rgba(148, 163, 184, 0.8)";
+  ctx.fillText("Senjata", 12, h - 24);
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i < weapon ? levelColor(weapon) : "rgba(148, 163, 184, 0.25)";
+    ctx.fillRect(12 + i * 13, h - 18, 10, 4);
+  }
   ctx.restore();
 }
 

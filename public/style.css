@@ -47,6 +47,7 @@ body {
 
 .stage {
   position: relative;
+  container-type: size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -64,7 +65,7 @@ canvas {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
 }
 
-/* ---------- Kartu sambutan / jeda / game over ---------- */
+/* ---------- Kartu menu (beranda, pesawat, level, skor, jeda, game over) ---------- */
 .overlay {
   position: absolute;
   inset: 0;
@@ -73,81 +74,270 @@ canvas {
   height: fit-content;
   max-height: 100%;
   overflow-y: auto;
-  padding: 26px 22px 20px;
+  padding: 20px 20px 18px;
   text-align: center;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.92);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   border: 1px solid #334155;
   border-radius: 20px;
-  animation: pop-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation: pop-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
 }
 
-.overlay h1 {
+/* Beranda tanpa kartu: pesawat dan latar tetap kelihatan */
+.overlay[data-view="home"] {
+  /* sama persis dengan ukuran kanvas, supaya judul tidak keluar bingkai */
+  width: min(100cqw, 100cqh * 360 / 560);
+  height: min(100cqh, 100cqw * 560 / 360);
+  padding: 9% 22px 0;
+  background: none;
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+
+.view {
+  display: none;
+}
+
+.overlay[data-view="home"] > .view[data-view="home"],
+.overlay[data-view="ships"] > .view[data-view="ships"],
+.overlay[data-view="levels"] > .view[data-view="levels"],
+.overlay[data-view="scores"] > .view[data-view="scores"],
+.overlay[data-view="paused"] > .view[data-view="paused"],
+.overlay[data-view="over"] > .view[data-view="over"] {
+  display: block;
+}
+
+h1 {
   margin: 0 0 6px;
-  font-size: 1.8rem;
-  letter-spacing: 0.5px;
+  font-size: 1.9rem;
+  line-height: 1.1;
+  letter-spacing: 0.3px;
   background: linear-gradient(90deg, #fde68a, #fbbf24 50%, #fb923c);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.overlay p {
+.overlay[data-view="home"] h1 {
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: -1px;
+  margin-bottom: 10px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.sub {
+  margin: 0 0 22px;
+  font-size: 0.9rem;
+  color: #94a3b8;
+}
+
+.loadout {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 14px;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.loadout i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #475569;
+}
+
+.menu-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: rgba(15, 23, 42, 0.75);
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 14px;
+}
+
+.tile svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  color: #fbbf24;
+}
+
+.tile #snd-wave {
+  stroke: currentColor;
+}
+
+.over-text {
   margin: 0 0 14px;
   line-height: 1.5;
   color: #cbd5e1;
 }
 
-/* Petunjuk singkat: cuma tampil di layar awal */
-.hint {
-  list-style: none;
-  margin: 0 0 18px;
+/* ---------- Kepala sub-halaman ---------- */
+.vhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.back,
+.arrow {
+  width: 36px;
+  height: 36px;
   padding: 0;
   display: grid;
+  place-items: center;
+  flex: none;
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+}
+
+.back svg,
+.arrow svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Pilih pesawat ---------- */
+.preview {
+  display: block;
+  width: 100%;
+  height: 170px;
+  margin-bottom: 6px;
+  background: radial-gradient(circle at 50% 70%, rgba(51, 65, 85, 0.6), rgba(11, 17, 32, 0.6));
+  border: 1px solid #334155;
+  border-radius: 14px;
+}
+
+.ship-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ship-name {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.ship-role {
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 14px;
+  font-size: 0.85rem;
   text-align: left;
 }
 
-.hint li {
+.stats dt {
+  color: #94a3b8;
+}
+
+.stats dd {
+  margin: 0;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  font-size: 0.92rem;
-  background: rgba(30, 41, 59, 0.8);
+  gap: 4px;
+}
+
+.stats dd.txt {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.stats dd i {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: #1e293b;
+  border: 1px solid #334155;
+}
+
+.stats dd i.on {
+  background: var(--accent, #fbbf24);
+  border-color: var(--accent, #fbbf24);
+}
+
+/* ---------- Pilih level ---------- */
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.level-grid button {
+  position: relative;
+  padding: 12px 0;
+  font-size: 1.05rem;
+  background: #1e293b;
+  color: #e2e8f0;
   border: 1px solid #334155;
   border-radius: 12px;
-  opacity: 0;
-  animation: rise 0.4s ease-out forwards;
 }
 
-.hint li:nth-child(1) { animation-delay: 0.15s; }
-.hint li:nth-child(2) { animation-delay: 0.27s; }
-.hint li:nth-child(3) { animation-delay: 0.39s; }
-
-.hint span {
-  font-size: 1.15rem;
+.level-grid button.sel {
+  background: #fbbf24;
+  color: #0f172a;
+  border-color: #fbbf24;
 }
 
-.tip {
-  margin: 10px 0 12px !important;
-  font-size: 0.8rem;
-  color: #94a3b8 !important;
+.level-grid button.boss::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f43f5e;
 }
 
-/* Bagian mana yang tampil tergantung keadaan game */
-.overlay:not([data-mode="ready"]) .hint,
-.overlay:not([data-mode="ready"]) .tip {
-  display: none;
+.level-grid button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
-.overlay[data-mode="paused"] #ov-sound {
-  margin-top: 4px;
-}
-
-.overlay[data-mode="paused"] .board-wrap {
-  display: none;
+.level-info {
+  min-height: 2.6em;
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: #cbd5e1;
 }
 
 /* ---------- Tombol ---------- */
@@ -168,7 +358,17 @@ button:active {
 
 button:disabled {
   opacity: 0.6;
-  cursor: progress;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.tile,
+.level-grid button {
+  border-radius: 14px;
 }
 
 button.primary {
@@ -180,14 +380,43 @@ button.primary {
   animation: glow 2s ease-out infinite;
 }
 
+button.primary:disabled {
+  animation: none;
+}
+
 button.ghost {
-  margin-top: 6px;
-  padding: 6px 14px;
-  font-size: 0.82rem;
+  padding: 8px 18px;
+  font-size: 0.85rem;
   font-weight: 600;
   background: transparent;
-  color: #94a3b8;
+  color: #cbd5e1;
   border: 1px solid #334155;
+}
+
+.row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ---------- HUD nyawa ---------- */
+.lives {
+  display: flex;
+  gap: 3px;
+}
+
+.lives svg {
+  width: 16px;
+  height: 16px;
+  fill: #f43f5e;
+}
+
+.lives svg.off {
+  fill: none;
+  stroke: #f43f5e;
+  stroke-width: 2;
+  opacity: 0.55;
 }
 
 /* ---------- Form nama + papan skor ---------- */
@@ -210,40 +439,15 @@ input {
   user-select: text;
 }
 
-.board-wrap {
-  margin-top: 14px;
+.board {
+  margin: 0;
+  padding-left: 26px;
   text-align: left;
+  font-size: 0.95rem;
+  line-height: 1.8;
 }
 
-.board-wrap summary {
-  cursor: pointer;
-  text-align: center;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: #94a3b8;
-  list-style: none;
-}
-
-.board-wrap summary::-webkit-details-marker {
-  display: none;
-}
-
-.board-wrap summary::after {
-  content: " ▾";
-}
-
-.board-wrap[open] summary::after {
-  content: " ▴";
-}
-
-#board {
-  margin: 10px 0 0;
-  padding-left: 24px;
-  font-size: 0.9rem;
-  line-height: 1.6;
-}
-
-#board li.me {
+.board li.me {
   color: #fbbf24;
   font-weight: 700;
 }
@@ -285,7 +489,6 @@ input {
 
 @media (prefers-reduced-motion: reduce) {
   .overlay,
-  .hint li,
   button.primary {
     animation: none;
     opacity: 1;

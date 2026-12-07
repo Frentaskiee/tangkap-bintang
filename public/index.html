@@ -11,38 +11,119 @@
   <main class="wrap">
     <header class="hud">
       <div>Skor <strong id="score">0</strong></div>
-      <div id="lives">❤❤❤</div>
-      <div>Lv <strong id="level">1</strong></div>
+      <div id="lives" class="lives" aria-label="Nyawa"></div>
+      <div>Level <strong id="level">1</strong></div>
       <div>Rekor <strong id="best">0</strong></div>
     </header>
 
     <div class="stage">
       <canvas id="game"></canvas>
 
-      <section id="overlay" class="overlay" data-mode="ready">
-        <h1 id="ov-title">Kolibri Kosmik</h1>
-        <p id="ov-text">Terbang, tembak, tangkap cahaya.</p>
+      <section id="overlay" class="overlay" data-view="home">
 
-        <ul id="ov-hint" class="hint">
-          <li><span aria-hidden="true">👆</span> Geser jari buat gerak</li>
-          <li><span aria-hidden="true">✨</span> Tembakan otomatis</li>
-          <li><span aria-hidden="true">🟢</span> Bulat hijau = senjata naik</li>
-        </ul>
+        <!-- Beranda -->
+        <div class="view" data-view="home">
+          <h1>Kolibri<br>Kosmik</h1>
+          <p id="ov-text" class="sub">Geser untuk bergerak. Tembak otomatis.</p>
 
-        <form id="score-form" class="hidden">
-          <input id="name" maxlength="12" placeholder="Nama lu" autocomplete="off">
-          <button type="submit">Kirim skor</button>
-        </form>
+          <button id="btn-play" type="button" class="primary">Main</button>
+          <p class="loadout"><span id="cur-ship">Kolibri</span><i></i>Level <span id="cur-level">1</span></p>
 
-        <button id="ov-btn" type="button" class="primary">Mulai</button>
-        <p id="ov-tip" class="tip">Ketuk di mana saja atau tekan Spasi</p>
+          <div class="menu-grid">
+            <button type="button" class="tile" data-go="ships">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 8 7 4v3l-7-2-1 5h-4l-1-5-7 2v-3l7-4z"/></svg>
+              Pesawat
+            </button>
+            <button type="button" class="tile" data-go="levels">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10zm6 0V4h4v16zm6 0v-7h4v7z"/></svg>
+              Level
+            </button>
+            <button type="button" class="tile" data-go="scores">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v3h3v3a4 4 0 0 1-4 4 5 5 0 0 1-3 2.6V18h3v3H8v-3h3v-2.4A5 5 0 0 1 8 13a4 4 0 0 1-4-4V6h3zM6 8v1a2 2 0 0 0 1 1.7V8zm12 0h-1v2.7A2 2 0 0 0 18 9z"/></svg>
+              Skor
+            </button>
+            <button type="button" class="tile" id="btn-sound">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="snd-wave" d="M15 8.5a5 5 0 0 1 0 7M17.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span id="snd-label">Suara</span>
+            </button>
+          </div>
+        </div>
 
-        <button id="ov-sound" type="button" class="ghost">🔊 Suara: nyala</button>
+        <!-- Pilih pesawat -->
+        <div class="view" data-view="ships">
+          <div class="vhead">
+            <button type="button" class="back" data-go="home" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <h2>Pesawat</h2>
+          </div>
 
-        <details id="board-wrap" class="board-wrap">
-          <summary>Papan skor</summary>
-          <ol id="board"></ol>
-        </details>
+          <canvas id="ship-preview" class="preview"></canvas>
+
+          <div class="ship-nav">
+            <button type="button" class="arrow" id="ship-prev" aria-label="Sebelumnya"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <div>
+              <div id="ship-name" class="ship-name">Kolibri</div>
+              <div id="ship-role" class="ship-role"></div>
+            </div>
+            <button type="button" class="arrow" id="ship-next" aria-label="Berikutnya"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          </div>
+
+          <dl class="stats">
+            <dt>Daya</dt><dd id="st-power"></dd>
+            <dt>Lincah</dt><dd id="st-agile"></dd>
+            <dt>Nyawa</dt><dd id="st-hull"></dd>
+            <dt>Peluru</dt><dd id="st-bullet" class="txt"></dd>
+          </dl>
+
+          <button id="btn-pick" type="button" class="primary">Pilih</button>
+        </div>
+
+        <!-- Pilih level -->
+        <div class="view" data-view="levels">
+          <div class="vhead">
+            <button type="button" class="back" data-go="home" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <h2>Level</h2>
+          </div>
+          <div id="level-grid" class="level-grid"></div>
+          <p id="level-info" class="level-info"></p>
+          <button id="btn-level-play" type="button" class="primary">Main</button>
+        </div>
+
+        <!-- Papan skor -->
+        <div class="view" data-view="scores">
+          <div class="vhead">
+            <button type="button" class="back" data-go="home" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <h2>Papan skor</h2>
+          </div>
+          <ol id="board" class="board"></ol>
+        </div>
+
+        <!-- Jeda -->
+        <div class="view" data-view="paused">
+          <h1>Dijeda</h1>
+          <button id="btn-resume" type="button" class="primary">Lanjut</button>
+          <div class="row">
+            <button id="btn-pause-sound" type="button" class="ghost">Suara</button>
+            <button id="btn-quit" type="button" class="ghost">Menu</button>
+          </div>
+        </div>
+
+        <!-- Game over -->
+        <div class="view" data-view="over">
+          <h1 id="over-title">Game over</h1>
+          <p id="over-text" class="over-text"></p>
+
+          <form id="score-form" class="hidden">
+            <input id="name" maxlength="12" placeholder="Nama" autocomplete="off">
+            <button type="submit">Kirim</button>
+          </form>
+
+          <button id="btn-retry" type="button" class="primary">Main lagi</button>
+          <div class="row">
+            <button id="btn-menu" type="button" class="ghost">Menu</button>
+            <button id="btn-over-board" type="button" class="ghost">Skor</button>
+          </div>
+        </div>
+
       </section>
     </div>
   </main>

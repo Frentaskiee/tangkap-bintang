@@ -10,10 +10,13 @@ export interface Enemy {
   maxHp: number;
   phase: number;
   flash: number;
-  // khusus penembak (kind 3)
+  // khusus penembak (kind 3 dan 5)
   fireCd: number; // detik sampai tembakan berikutnya
   holdY: number; // ketinggian tempat dia berhenti menembak
   dwell: number; // sisa waktu bertahan sebelum pergi
+  // khusus barakuda (kind 4): 0 mendekat, 1 membidik, 2 menyerang
+  mode: number;
+  timer: number;
 }
 
 export interface Boss {
@@ -56,6 +59,8 @@ export interface FloatText {
   color: string;
 }
 
+export type BulletKind = "arrow" | "needle" | "plasma" | "missile" | "bolt";
+
 export interface Bullet {
   x: number;
   y: number;
@@ -63,7 +68,15 @@ export interface Bullet {
   vy: number;
   r: number;
   dmg: number;
-  level: number;
+  level: number; // level senjata saat ditembakkan
+  kind: BulletKind;
+  accent: string; // warna utama peluru (ikut pesawat)
+  pierce: number; // sisa musuh yang bisa ditembus
+  homing: boolean;
+  wave: number; // lebar gelombang (peluru petir), 0 = lurus
+  phase: number;
+  age: number;
+  hits: object[]; // musuh yang sudah tertembus, supaya tidak kena dua kali
 }
 
 export interface PowerUp {

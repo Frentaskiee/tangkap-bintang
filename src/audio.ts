@@ -134,9 +134,13 @@ export class Sfx {
   }
 
   // ---------- Efek ----------
-  shoot(level: number): void {
+  shoot(level: number, kind = "arrow"): void {
     if (!this.gate("shoot", 70)) return;
-    this.tone(900 - level * 50, 0.07, "square", 0.016, 320);
+    if (kind === "needle") this.tone(1500 - level * 40, 0.04, "square", 0.012, 900);
+    else if (kind === "plasma") this.tone(200, 0.14, "sawtooth", 0.025, 90);
+    else if (kind === "missile") this.tone(420, 0.12, "triangle", 0.03, 760);
+    else if (kind === "bolt") this.tone(1100, 0.06, "sawtooth", 0.014, 300);
+    else this.tone(900 - level * 50, 0.07, "square", 0.016, 320);
   }
 
   hit(): void {
