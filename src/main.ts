@@ -21,7 +21,17 @@ import {
   drawWeaponPips,
   levelColor,
 } from "./draw.js";
-import { ENEMIES, LEVEL_COUNT, SHOOTER_KINDS, bossesBefore, levelCfg, pickKind } from "./levels.js";
+import {
+  BOSSES,
+  ENEMIES,
+  LEVEL_COUNT,
+  SHOOTER_KINDS,
+  bossHp,
+  bossKind,
+  bossesBefore,
+  levelCfg,
+  pickKind,
+} from "./levels.js";
 import { SHIPS, drawShip, pattern, shipIndex } from "./ships.js";
 import type { ShipDef } from "./ships.js";
 import type {
@@ -587,7 +597,7 @@ async function main(): Promise<void> {
 
   // ---------- Musuh biasa ----------
   function enemySpeed(): number {
-    return Math.min((95 + (level - 1) * 9 + progress() * 25) * cfg.speed, 260);
+    return Math.min((95 + (level - 1) * 6 + progress() * 25) * cfg.speed, 320);
   }
 
   function spawnInterval(): number {
@@ -596,6 +606,8 @@ async function main(): Promise<void> {
 
   function makeEnemy(kind: number, x: number, y: number, vy?: number, vx = 0): Enemy {
     const def = ENEMIES[kind];
+    // musuh makin tebal tiap 5 level (teri tetap sekali tembak)
+    const hp = def.hp + (kind > 0 ? Math.floor((level - 1) / 5) : 0);
     const e: Enemy = {
       kind,
       x,
@@ -604,8 +616,8 @@ async function main(): Promise<void> {
       r: def.r,
       vy: vy ?? enemySpeed() * def.speed * (0.9 + rng.next_f32() * 0.2),
       vx,
-      hp: def.hp,
-      maxHp: def.hp,
+      hp,
+      maxHp: hp,
       phase: rng.next_f32() * Math.PI * 2,
       flash: 0,
       fireCd: 0.9,
@@ -683,7 +695,7 @@ async function main(): Promise<void> {
     const sx = e.x;
     const sy = e.y + e.r * 1.4;
     const base = aimAngle(sx, sy);
-    const speed = Math.min(170 + (level - 1) * 12, 250);
+    const speed = Math.min(170 + (level - 1) * 10, 300);
     if (e.kind === 5) {
       for (const o of [-0.35, 0, 0.35]) spawnEBullet(sx, sy, base + o, speed * 0.9, 4.5);
     } else {
@@ -695,7 +707,7 @@ async function main(): Promise<void> {
 
   // Ranjau pecah jadi cincin peluru saat ditembak hancur.
   function ranjauBlast(e: Enemy): void {
-    const n = 8;
+    const n = 8 + Math.floor(level / 5) * 2;
     const turn = rng.next_f32() * Math.PI;
     for (let i = 0; i < n; i++) {
       spawnEBullet(e.x, e.y, (i / n) * Math.PI * 2 + turn, 115, 4.5);
@@ -737,7 +749,7 @@ async function main(): Promise<void> {
   }
 
   // ---------- Level ----------
-  function completeLevel(afterBoss: boolean): void {
+  function completeLevel(bossName?: string): void {
     phase = "clear";
     clearTimer = 3;
     const bonus = 50 * level;
@@ -751,7 +763,7 @@ async function main(): Promise<void> {
     invuln = Math.max(invuln, 2);
     showBanner(
       `LEVEL ${level} SELESAI`,
-      afterBoss ? `Kraken tumbang. Bonus +${bonus}` : `Bonus +${bonus}`,
+      bossName ? `${bossName} tumbang. Bonus +${bonus}` : `Bonus +${bonus}`,
       "#4ade80",
       3,
     );
@@ -760,12 +772,15 @@ async function main(): Promise<void> {
   }
 
   // ---------- Boss ----------
+  // 0 Anomali Ikan (level 5), 1 Anomali Marlin (10), 2 Anomali Kraken (15),
+  // lalu berulang. Ikan dan marlin menyambar ke bawah setelah memberi tanda.
   function spawnBoss(): void {
-    const hp = 120 + bossesDefeated * 60;
+    const kind = bossKind(level);
+    const hp = bossHp(level);
     boss = {
       x: W / 2,
-      y: -60,
-      r: 44,
+      y: -70,
+      r: kind === 1 ? 36 : kind === 0 ? 42 : 44,
       hp,
       maxHp: hp,
       phase: 1,
@@ -776,6 +791,11 @@ async function main(): Promise<void> {
       ringCd: 3,
       minionCd: 4,
       ringTurn: 0,
+      kind,
+      mode: 0,
+      modeT: 0,
+      tx: W / 2,
+      dashCd: kind === 1 ? 5 : 6,
     };
     sfx.setIntense(true);
   }
@@ -783,10 +803,20 @@ async function main(): Promise<void> {
   function bossAimed(b: Boss): void {
     const sy = b.y + b.r * 0.7;
     const base = aimAngle(b.x, sy);
-    const offsets =
-      b.phase === 2 ? [-0.45, -0.22, 0, 0.22, 0.45] : b.phase === 3 ? [-0.3, 0, 0.3] : [-0.22, 0, 0.22];
-    const speed = 175 + b.phase * 15;
-    for (const o of offsets) spawnEBullet(b.x, sy, base + o, speed, 5.5);
+    let offsets: number[];
+    let speed: number;
+    let r = 5.5;
+    if (b.kind === 1) {
+      // marlin: tembakan rapat dan cepat
+      offsets = b.phase === 3 ? [-0.2, -0.07, 0.07, 0.2] : [-0.12, 0, 0.12];
+      speed = 215 + b.phase * 20;
+      r = 4.5;
+    } else {
+      offsets =
+        b.phase === 2 ? [-0.45, -0.22, 0, 0.22, 0.45] : b.phase === 3 ? [-0.3, 0, 0.3] : [-0.22, 0, 0.22];
+      speed = 175 + b.phase * 15 + (b.kind === 2 ? 10 : 0);
+    }
+    for (const o of offsets) spawnEBullet(b.x, sy, base + o, speed, r);
     sfx.bossShot();
   }
 
@@ -799,6 +829,63 @@ async function main(): Promise<void> {
     sfx.bossShot();
   }
 
+  // Marlin: dinding peluru selebar layar dengan satu celah.
+  function bossWall(b: Boss): void {
+    const cols = 9;
+    const gap = 1 + Math.floor(rng.next_f32() * (cols - 2));
+    for (let i = 0; i < cols; i++) {
+      if (i === gap || i === gap + 1) continue;
+      spawnEBullet(18 + i * ((W - 36) / (cols - 1)), b.y + b.r, 0, 135 + b.phase * 10, 5);
+    }
+    sfx.bossShot();
+  }
+
+  function bossMinions(b: Boss): void {
+    makeEnemy(4, clamp(b.x - 50, 20, W - 20), b.y + 30);
+    makeEnemy(4, clamp(b.x + 50, 20, W - 20), b.y + 30);
+  }
+
+  // Ikan dan marlin: melayang, memberi tanda, menyambar, lalu kembali.
+  function updateDasher(b: Boss, dt: number): void {
+    const fish = b.kind === 0;
+    if (b.mode === 0) {
+      const sway = (b.phase === 3 ? 1.25 : 0.8) * (fish ? 1 : 1.25);
+      const target = W / 2 + Math.sin(b.t * sway) * (W / 2 - 70);
+      b.x += (target - b.x) * Math.min(1, dt * 6);
+      b.y = 92 + Math.sin(b.t * 1.7) * 8;
+      const ready = fish ? b.phase >= 2 : true;
+      if (ready && b.dashCd <= 0) {
+        b.mode = 1;
+        b.modeT = fish ? 0.9 : 0.7;
+        sfx.warning();
+      }
+      return;
+    }
+    if (b.mode === 1) {
+      b.tx = clamp(player.x, 50, W - 50);
+      b.x += clamp(b.tx - b.x, -240 * dt, 240 * dt);
+      b.modeT -= dt;
+      if (b.modeT <= 0) b.mode = 2;
+      return;
+    }
+    if (b.mode === 2) {
+      b.y += (fish ? 430 : 580) * dt;
+      b.x += clamp(b.tx - b.x, -120 * dt, 120 * dt);
+      if (b.y >= (fish ? 330 : 400)) {
+        b.mode = 3;
+        shake = Math.max(shake, 0.2);
+        if (fish) bossRing(b);
+      }
+      return;
+    }
+    b.y -= 220 * dt;
+    if (b.y <= 92) {
+      b.y = 92;
+      b.mode = 0;
+      b.dashCd = fish ? (b.phase === 3 ? 5 : 7) : b.phase === 1 ? 6 : b.phase === 2 ? 4.5 : 3.2;
+    }
+  }
+
   function updateBoss(b: Boss, dt: number): void {
     b.t += dt;
     b.flash = Math.max(0, b.flash - dt);
@@ -806,7 +893,7 @@ async function main(): Promise<void> {
     const ph = ratio > 0.66 ? 1 : ratio > 0.33 ? 2 : 3;
     if (ph !== b.phase) {
       b.phase = ph;
-      showBanner(ph === 2 ? "FASE 2" : "FASE 3", "Kraken marah!", "#fb923c", 1.6);
+      showBanner(ph === 2 ? "FASE 2" : "FASE 3", "Anomali makin ganas!", "#fb923c", 1.6);
       burst(b.x, b.y, "#fb923c", 30);
       shake = 0.35;
     }
@@ -818,31 +905,45 @@ async function main(): Promise<void> {
       }
       return;
     }
-    const sway = b.phase === 3 ? 1.25 : 0.8;
-    b.x = W / 2 + Math.sin(b.t * sway) * (W / 2 - 70);
-    b.y = 92 + Math.sin(b.t * 1.7) * 8;
+
+    b.dashCd -= dt;
+    if (b.kind === 2) {
+      const sway = b.phase === 3 ? 1.35 : 0.9;
+      b.x = W / 2 + Math.sin(b.t * sway) * (W / 2 - 70);
+      b.y = 92 + Math.sin(b.t * 1.7) * 8;
+    } else {
+      updateDasher(b, dt);
+    }
+    if (b.mode !== 0) return; // saat menyambar tidak menembak
 
     b.fireCd -= dt;
     b.ringCd -= dt;
     if (b.fireCd <= 0) {
       bossAimed(b);
-      b.fireCd = b.phase === 1 ? 1.5 : b.phase === 2 ? 1.25 : 0.95;
+      const base = b.kind === 1 ? [1.05, 0.85, 0.65] : [1.4, 1.15, 0.85];
+      b.fireCd = base[b.phase - 1];
     }
-    if (b.phase >= 2 && b.ringCd <= 0) {
+    if (b.kind === 0 && b.phase >= 2 && b.ringCd <= 0) {
       bossRing(b);
       b.ringCd = b.phase === 2 ? 3.4 : 2.7;
+    } else if (b.kind === 1 && b.phase >= 2 && b.ringCd <= 0) {
+      bossWall(b);
+      b.ringCd = b.phase === 2 ? 4.2 : 3.2;
+    } else if (b.kind === 2 && b.phase >= 2 && b.ringCd <= 0) {
+      bossRing(b);
+      b.ringCd = b.phase === 2 ? 3 : 2.3;
     }
-    if (b.phase === 3) {
+    if (b.phase === 3 || (b.kind === 2 && b.phase >= 2)) {
       b.minionCd -= dt;
       if (b.minionCd <= 0) {
-        makeEnemy(0, clamp(b.x - 50, 20, W - 20), b.y + 30);
-        makeEnemy(0, clamp(b.x + 50, 20, W - 20), b.y + 30);
-        b.minionCd = 4.5;
+        bossMinions(b);
+        b.minionCd = b.kind === 2 ? 4 : 5;
       }
     }
   }
 
   function killBoss(b: Boss): void {
+    const name = BOSSES[b.kind]?.name ?? "Bos";
     boss = null;
     bossesDefeated++;
     award(500, b.x, b.y, "#fbbf24");
@@ -864,7 +965,7 @@ async function main(): Promise<void> {
     sfx.bossDie();
     sfx.setIntense(false);
     vibrate(150);
-    completeLevel(true);
+    completeLevel(name);
   }
 
   // ---------- Update ----------
@@ -948,10 +1049,10 @@ async function main(): Promise<void> {
       if (cfg.boss) {
         phase = "warn";
         bossWarn = 2.6;
-        showBanner("PERINGATAN!", "Kraken Kosmik datang", "#f43f5e", 2.6);
+        showBanner("PERINGATAN!", `${BOSSES[bossKind(level)].name} datang`, "#f43f5e", 2.6);
         sfx.warning();
       } else {
-        completeLevel(false);
+        completeLevel();
       }
     }
     if (phase === "warn") {
@@ -1006,8 +1107,8 @@ async function main(): Promise<void> {
             fireEnemy(e);
             e.fireCd =
               e.kind === 5
-                ? Math.max(1.4, 2.1 - (level - 1) * 0.05)
-                : Math.max(0.9, 1.6 - (level - 1) * 0.04);
+                ? Math.max(1.2, 2.1 - (level - 1) * 0.06)
+                : Math.max(0.8, 1.6 - (level - 1) * 0.05);
           }
         } else {
           e.y += 150 * dt;
@@ -1018,14 +1119,15 @@ async function main(): Promise<void> {
           e.y += e.vy * 1.4 * dt;
           if (e.y >= e.holdY) {
             e.mode = 1;
-            e.timer = 0.7;
+            e.timer = Math.max(0.45, 0.7 - level * 0.015);
           }
         } else if (e.mode === 1) {
           e.timer -= dt;
           if (e.timer <= 0) {
             const a = aimAngle(e.x, e.y);
-            e.vx = Math.sin(a) * 340;
-            e.vy = Math.cos(a) * 340;
+            const sp = 340 + level * 6;
+            e.vx = Math.sin(a) * sp;
+            e.vy = Math.cos(a) * sp;
             e.mode = 2;
           }
         } else {
@@ -1098,10 +1200,19 @@ async function main(): Promise<void> {
       }
     }
 
-    // boss nabrak pesawat
-    if (boss && invuln <= 0 && wasm.circles_hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8)) {
-      hurtPlayer();
-      if (lives <= 0) return;
+    // boss nabrak pesawat (pedang marlin menjulur ke bawah)
+    if (boss && !boss.entering && invuln <= 0) {
+      let touch = wasm.circles_hit(player.x, player.y, player.r, boss.x, boss.y, boss.r * 0.8);
+      if (!touch && boss.kind === 1) {
+        const sy = boss.y + boss.r * 0.9;
+        for (const f of [0.6, 1.2, 1.65]) {
+          if (wasm.circles_hit(player.x, player.y, player.r, boss.x, sy + boss.r * f, 7)) touch = true;
+        }
+      }
+      if (touch) {
+        hurtPlayer();
+        if (lives <= 0) return;
+      }
     }
 
     // peluru musuh

@@ -9,6 +9,7 @@ import type {
   PowerUp,
   Star,
 } from "./types.js";
+import { BOSSES } from "./levels.js";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -20,8 +21,8 @@ export function levelColor(level: number): string {
 }
 
 // ---------- Latar ----------
-// Latar sengaja redup dan abu-kebiruan: tanpa garis memanjang, tanpa warna
-// jenuh. Jadi nggak ada yang mirip peluru (yang terang dan berwarna).
+// Laut dalam: gradasi biru-hijau, berkas cahaya dari permukaan, dan bayangan
+// gelap di bawah. Semua redup supaya peluru (terang) tetap paling jelas.
 let nebula: HTMLCanvasElement | null = null;
 
 export function drawBackground(ctx: Ctx, w: number, h: number): void {
@@ -31,10 +32,38 @@ export function drawBackground(ctx: Ctx, w: number, h: number): void {
     nebula.height = h;
     const n = nebula.getContext("2d");
     if (n) {
+      const sea = n.createLinearGradient(0, 0, 0, h);
+      sea.addColorStop(0, "#0b5d7a");
+      sea.addColorStop(0.35, "#073d5c");
+      sea.addColorStop(1, "#020f1c");
+      n.fillStyle = sea;
+      n.fillRect(0, 0, w, h);
+
+      // berkas cahaya miring dari permukaan
+      const rays: [number, number, number][] = [
+        [40, 70, 0.07],
+        [150, 50, 0.05],
+        [250, 90, 0.06],
+        [330, 40, 0.04],
+      ];
+      for (const [x, wd, a] of rays) {
+        const g = n.createLinearGradient(0, 0, 0, h * 0.8);
+        g.addColorStop(0, `rgba(165, 243, 252, ${a})`);
+        g.addColorStop(1, "rgba(165, 243, 252, 0)");
+        n.fillStyle = g;
+        n.beginPath();
+        n.moveTo(x, 0);
+        n.lineTo(x + wd, 0);
+        n.lineTo(x + wd - 90, h * 0.8);
+        n.lineTo(x - 90, h * 0.8);
+        n.closePath();
+        n.fill();
+      }
+
       const blobs: [number, number, number, string][] = [
-        [80, 120, 230, "rgba(79, 70, 229, 0.10)"],
-        [300, 380, 250, "rgba(30, 64, 175, 0.09)"],
-        [170, 540, 210, "rgba(91, 33, 182, 0.08)"],
+        [80, 200, 220, "rgba(20, 184, 166, 0.10)"],
+        [300, 420, 240, "rgba(14, 116, 144, 0.14)"],
+        [170, 560, 200, "rgba(2, 6, 23, 0.35)"],
       ];
       for (const [x, y, r, c] of blobs) {
         const g = n.createRadialGradient(x, y, 0, x, y, r);
@@ -48,162 +77,15 @@ export function drawBackground(ctx: Ctx, w: number, h: number): void {
   ctx.drawImage(nebula, 0, 0, w, h);
 }
 
+// Partikel laut (marine snow): bulatan pucat yang pelan-pelan tenggelam.
 export function drawStars(ctx: Ctx, stars: Star[]): void {
   for (const s of stars) {
-    // makin cepat = makin dekat = sedikit lebih terang, tapi tetap redup
-    const a = 0.08 + Math.min(s.speed / 80, 1) * 0.2;
-    ctx.fillStyle = `rgba(148, 163, 184, ${a})`;
-    ctx.fillRect(s.x, s.y, s.size, s.size);
-  }
-}
-
-// ---------- Pesawat: Kolibri ----------
-// Bentuk berubah tiap level senjata:
-//  Lv1  kolibri ramping, satu meriam
-//  Lv2  + dua pod meriam di sisi (sesuai tembakan ganda)
-//  Lv3  + meriam tengah, sayap lebih lebar, api mesin kembar
-//  Lv4  + aura bercahaya, sayap tiga lapis, ekor panjang
-export function drawPlayer(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  t: number,
-  level: number,
-  ghost: boolean,
-): void {
-  const lv = Math.min(Math.max(Math.round(level), 1), 4);
-  const core = levelColor(lv);
-
-  ctx.save();
-  ctx.translate(x, y);
-  if (ghost) ctx.globalAlpha = 0.4;
-
-  // aura (hanya Lv4)
-  if (lv >= 4) {
-    const r = 40 + Math.sin(t * 5) * 3;
-    const g = ctx.createRadialGradient(0, -4, 6, 0, -4, r);
-    g.addColorStop(0, "rgba(232, 121, 249, 0.35)");
-    g.addColorStop(1, "rgba(232, 121, 249, 0)");
-    ctx.fillStyle = g;
+    const a = 0.08 + Math.min(s.speed / 80, 1) * 0.22;
+    ctx.fillStyle = `rgba(186, 230, 253, ${a})`;
     ctx.beginPath();
-    ctx.arc(0, -4, r, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, s.size * 0.8, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // api mesin
-  const flicker = Math.sin(t * 40) * 4;
-  const flameLen = 12 + lv * 2 + flicker;
-  const flames = lv >= 3 ? [-5, 5] : [0];
-  for (const fx of flames) {
-    const fg = ctx.createLinearGradient(0, 16, 0, 16 + flameLen);
-    fg.addColorStop(0, "#fef3c7");
-    fg.addColorStop(0.4, "#fbbf24");
-    fg.addColorStop(1, "rgba(244, 63, 94, 0)");
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.moveTo(fx - 3.5, 16);
-    ctx.lineTo(fx, 16 + flameLen);
-    ctx.lineTo(fx + 3.5, 16);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // sayap: makin lebar dan berlapis tiap level
-  const flap = Math.sin(t * 14) * (0.2 - lv * 0.02);
-  const span = 24 + lv * 4;
-  const layers = lv >= 4 ? 2 : 1;
-  for (const side of [-1, 1]) {
-    for (let layer = 0; layer < layers; layer++) {
-      ctx.save();
-      ctx.scale(side, 1);
-      ctx.translate(4, -2);
-      ctx.rotate(flap * (layer === 0 ? 1 : 0.6));
-      ctx.translate(-4, 2);
-      const s = layer === 0 ? 1 : 0.72;
-      const wg = ctx.createLinearGradient(4, 0, span, 0);
-      wg.addColorStop(0, layer === 0 ? "#155e75" : "#0891b2");
-      wg.addColorStop(1, layer === 0 ? "#0e7490" : "#67e8f9");
-      ctx.fillStyle = wg;
-      ctx.strokeStyle = layer === 0 ? "#67e8f9" : "#cffafe";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(4, -8);
-      ctx.quadraticCurveTo(span * 0.6 * s, -24 * s, span * s, -6 * s);
-      ctx.lineTo((span - 6) * s, 1 * s);
-      ctx.lineTo(span * 0.78 * s, 7 * s);
-      ctx.lineTo(span * 0.55 * s, 4 * s);
-      ctx.lineTo(span * 0.42 * s, 13 * s);
-      ctx.lineTo(4, 9);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // pod meriam samping (Lv2+), sejajar dengan peluru ganda di x = +-8
-  if (lv >= 2) {
-    for (const px of [-8, 8]) {
-      ctx.fillStyle = "#0f172a";
-      ctx.strokeStyle = core;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(px - 2.5, -26, 5, 22, 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = core;
-      ctx.fillRect(px - 1.2, -27, 2.4, 3);
-    }
-  }
-
-  // badan
-  const bg = ctx.createLinearGradient(-8, 0, 8, 0);
-  bg.addColorStop(0, "#0f3b4c");
-  bg.addColorStop(0.5, "#1e7a99");
-  bg.addColorStop(1, "#0f3b4c");
-  ctx.fillStyle = bg;
-  ctx.strokeStyle = "#22d3ee";
-  ctx.lineWidth = 2;
-  const tail = 18 + (lv >= 4 ? 4 : 0);
-  ctx.beginPath();
-  ctx.moveTo(0, -26);
-  ctx.quadraticCurveTo(9, -10, 6, 8);
-  ctx.lineTo(3, tail);
-  ctx.lineTo(0, tail - 4);
-  ctx.lineTo(-3, tail);
-  ctx.lineTo(-6, 8);
-  ctx.quadraticCurveTo(-9, -10, 0, -26);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // paruh panjang kolibri (jadi meriam tengah di Lv3+)
-  ctx.strokeStyle = lv >= 3 ? core : "#e0f2fe";
-  ctx.lineWidth = lv >= 3 ? 2.5 : 1.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -26);
-  ctx.lineTo(0, -34);
-  ctx.stroke();
-
-  // inti cahaya (warna ikut level senjata)
-  const pulse = 3 + lv * 0.4 + Math.sin(t * 6) * 0.8;
-  ctx.fillStyle = core;
-  ctx.shadowColor = core;
-  ctx.shadowBlur = 12 + lv * 2;
-  ctx.beginPath();
-  ctx.arc(0, -4, pulse, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-
-  // titik indikator level di ekor
-  for (let i = 0; i < lv; i++) {
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc((i - (lv - 1) / 2) * 5, 9, 1.4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
 }
 
 // ---------- Efek naik level ----------
@@ -281,32 +163,44 @@ function drawHpBar(ctx: Ctx, e: Enemy): void {
   ctx.restore();
 }
 
+// Teri: ikan kecil bergerombol. Menghadap ke bawah, ekor bergoyang.
 function drawSerpihan(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
   const r = e.r;
-  ctx.rotate(t * 2.4 + e.phase);
+  const wag = Math.sin(t * 12 + e.phase) * r * 0.3;
   ctx.shadowColor = "#a78bfa";
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 8;
   ctx.fillStyle = hit ? "#ffffff" : "#6d28d9";
   ctx.strokeStyle = "#c4b5fd";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.8;
+  // ekor
   ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.lineTo(r * 0.7, -r * 0.1);
-  ctx.lineTo(0, r * 1.2);
-  ctx.lineTo(-r * 0.7, -r * 0.1);
+  ctx.moveTo(0, -r * 0.6);
+  ctx.lineTo(wag - r * 0.7, -r * 1.5);
+  ctx.lineTo(wag + r * 0.7, -r * 1.5);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-
+  // badan
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.62, r * 1.05, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+  // sirip samping dan garis sisik
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.lineTo(0, r * 1.2);
-  ctx.moveTo(-r * 0.7, -r * 0.1);
-  ctx.lineTo(r * 0.7, -r * 0.1);
+  ctx.moveTo(-r * 0.3, -r * 0.4);
+  ctx.lineTo(-r * 0.3, r * 0.5);
+  ctx.moveTo(r * 0.3, -r * 0.4);
+  ctx.lineTo(r * 0.3, r * 0.5);
   ctx.stroke();
+  ctx.fillStyle = "#fef08a";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(side * r * 0.28, r * 0.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawUbur(ctx: Ctx, e: Enemy, t: number, hit: boolean): void {
@@ -645,65 +539,45 @@ export function drawBullet(ctx: Ctx, b: Bullet): void {
   else if (b.kind === "plasma") drawPlasma(ctx, b, performance.now() / 1000);
   else if (b.kind === "missile") drawMissile(ctx, b);
   else if (b.kind === "bolt") drawBolt(ctx, b);
-  else drawArrow(ctx, b);
+  else drawBubble(ctx, b);
 }
 
-function drawArrow(ctx: Ctx, b: Bullet): void {
+// Gelembung (Kolibri): bola bening berkilap, ekornya gelembung kecil.
+function drawBubble(ctx: Ctx, b: Bullet): void {
   const c = levelColor(b.level);
-  const r = b.r;
+  const r = b.r * 1.5;
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.rotate(Math.atan2(b.vx, -b.vy));
 
-  // ekor
-  const tail = 12 + b.level * 7;
-  const tg = ctx.createLinearGradient(0, 0, 0, tail);
-  tg.addColorStop(0, c);
-  tg.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = tg;
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.7, 0);
-  ctx.lineTo(0, tail);
-  ctx.lineTo(r * 0.7, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // badan
-  ctx.shadowColor = c;
-  ctx.shadowBlur = 8 + b.level * 3;
-  ctx.fillStyle = c;
-  ctx.beginPath();
-  if (b.level <= 1) {
-    ctx.moveTo(0, -r * 2.8);
-    ctx.lineTo(r * 0.95, r * 0.8);
-    ctx.lineTo(0, r * 0.2);
-    ctx.lineTo(-r * 0.95, r * 0.8);
-  } else if (b.level === 2) {
-    ctx.roundRect(-r * 0.8, -r * 2.4, r * 1.6, r * 3.6, r * 0.8);
-  } else if (b.level === 3) {
-    ctx.moveTo(0, -r * 3);
-    ctx.lineTo(r * 1.1, -r * 0.4);
-    ctx.lineTo(r * 0.5, r * 1.2);
-    ctx.lineTo(0, r * 0.5);
-    ctx.lineTo(-r * 0.5, r * 1.2);
-    ctx.lineTo(-r * 1.1, -r * 0.4);
-  } else {
-    ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
-    ctx.moveTo(-r * 0.6, -r * 0.4);
-    ctx.lineTo(0, -r * 3.2);
-    ctx.lineTo(r * 0.6, -r * 0.4);
+  // gelembung kecil yang tertinggal di belakang
+  ctx.fillStyle = "rgba(207, 250, 254, 0.45)";
+  for (let i = 1; i <= 2 + (b.level >= 3 ? 1 : 0); i++) {
+    ctx.beginPath();
+    ctx.arc(Math.sin(b.age * 20 + i * 2) * 1.5, r + i * 7, Math.max(1, r * (0.45 - i * 0.1)), 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.closePath();
-  ctx.fill();
 
-  // inti putih
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = "#ffffff";
+  ctx.shadowColor = c;
+  ctx.shadowBlur = 8 + b.level * 2;
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+  g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  g.addColorStop(0.45, "rgba(207, 250, 254, 0.45)");
+  g.addColorStop(1, "rgba(34, 211, 238, 0.2)");
+  ctx.fillStyle = g;
+  ctx.strokeStyle = c;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.ellipse(0, -r * 0.4, r * 0.35, r * 1.1, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.68, Math.PI * 1.1, Math.PI * 1.55);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -736,77 +610,93 @@ function drawNeedle(ctx: Ctx, b: Bullet): void {
   ctx.restore();
 }
 
-// Plasma (Badai): bola besar berpijar dengan cincin berputar.
+// Gelembung besar (Paus): bening dengan inti hangat. Yang bisa menembus
+// punya cincin luar yang berputar.
 function drawPlasma(ctx: Ctx, b: Bullet, t: number): void {
   const r = b.r;
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.shadowColor = b.accent;
-  ctx.shadowBlur = 16;
-  const g = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 1.5);
-  g.addColorStop(0, "#ffffff");
-  g.addColorStop(0.35, "#fed7aa");
-  g.addColorStop(0.7, b.accent);
-  g.addColorStop(1, "rgba(251, 146, 60, 0)");
+  ctx.shadowBlur = 14;
+  const g = ctx.createRadialGradient(-r * 0.4, -r * 0.4, 1, 0, 0, r * 1.5);
+  g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  g.addColorStop(0.35, "rgba(254, 215, 170, 0.5)");
+  g.addColorStop(0.8, "rgba(251, 146, 60, 0.35)");
+  g.addColorStop(1, "rgba(251, 146, 60, 0.85)");
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(255, 237, 213, 0.85)";
+  ctx.strokeStyle = "rgba(255, 237, 213, 0.9)";
   ctx.lineWidth = 1.4;
-  ctx.rotate(t * 8);
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.1, 0, Math.PI * 1.4);
+  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
   ctx.stroke();
-  // peluru yang bisa menembus punya cincin luar
+  ctx.rotate(t * 5);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.0, Math.PI * 1.1, Math.PI * 1.7);
+  ctx.stroke();
   if (b.pierce > 0) {
-    ctx.rotate(-t * 14);
+    ctx.rotate(-t * 11);
+    ctx.setLineDash([4, 5]);
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.45, Math.PI, Math.PI * 2.4);
+    ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.setLineDash([]);
   }
   ctx.restore();
 }
 
-// Rudal (Siluman): badan kecil dengan sirip dan asap, menghadap arah geraknya.
+// Torpedo (Siluman): badan logam dengan baling-baling dan jejak gelembung.
 function drawMissile(ctx: Ctx, b: Bullet): void {
   const r = b.r;
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.rotate(Math.atan2(b.vx, -b.vy));
-  const tg = ctx.createLinearGradient(0, 0, 0, 26);
-  tg.addColorStop(0, "rgba(233, 213, 255, 0.8)");
-  tg.addColorStop(1, "rgba(192, 132, 252, 0)");
-  ctx.fillStyle = tg;
-  ctx.beginPath();
-  ctx.moveTo(-r * 0.6, r * 2);
-  ctx.lineTo(0, 26);
-  ctx.lineTo(r * 0.6, r * 2);
-  ctx.closePath();
-  ctx.fill();
+
+  ctx.fillStyle = "rgba(207, 250, 254, 0.5)";
+  for (let i = 1; i <= 4; i++) {
+    ctx.beginPath();
+    ctx.arc(Math.sin(b.age * 25 + i * 1.7) * 2, r * 2 + i * 6, Math.max(0.8, 2.6 - i * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.shadowColor = b.accent;
   ctx.shadowBlur = 10;
-  ctx.fillStyle = "#f5f3ff";
+  const g = ctx.createLinearGradient(-r, 0, r, 0);
+  g.addColorStop(0, "#6b7280");
+  g.addColorStop(0.5, "#e5e7eb");
+  g.addColorStop(1, "#6b7280");
+  ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(0, -r * 3);
-  ctx.lineTo(r * 0.8, -r);
-  ctx.lineTo(r * 0.8, r * 2);
-  ctx.lineTo(-r * 0.8, r * 2);
-  ctx.lineTo(-r * 0.8, -r);
+  ctx.moveTo(0, -r * 3.4);
+  ctx.quadraticCurveTo(r * 1.1, -r * 2.2, r * 1.0, -r * 0.4);
+  ctx.lineTo(r * 1.0, r * 1.8);
+  ctx.lineTo(-r * 1.0, r * 1.8);
+  ctx.lineTo(-r * 1.0, -r * 0.4);
+  ctx.quadraticCurveTo(-r * 1.1, -r * 2.2, 0, -r * 3.4);
   ctx.closePath();
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.fillStyle = b.accent;
+  ctx.fillRect(-r * 1.0, -r * 0.9, r * 2, r * 0.7);
+  // sirip ekor dan baling-baling
   ctx.beginPath();
-  ctx.moveTo(-r * 0.8, r * 0.6);
-  ctx.lineTo(-r * 2, r * 2.4);
-  ctx.lineTo(-r * 0.8, r * 2);
-  ctx.moveTo(r * 0.8, r * 0.6);
-  ctx.lineTo(r * 2, r * 2.4);
-  ctx.lineTo(r * 0.8, r * 2);
+  ctx.moveTo(-r * 1.0, r * 1.0);
+  ctx.lineTo(-r * 2.1, r * 2.3);
+  ctx.lineTo(-r * 1.0, r * 1.8);
+  ctx.moveTo(r * 1.0, r * 1.0);
+  ctx.lineTo(r * 2.1, r * 2.3);
+  ctx.lineTo(r * 1.0, r * 1.8);
   ctx.fill();
-  ctx.fillRect(-r * 0.8, -r, r * 1.6, r * 0.7);
+  ctx.strokeStyle = "#f5f3ff";
+  ctx.lineWidth = 1.2;
+  const sp = Math.sin(b.age * 40) * r * 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-sp, r * 1.9);
+  ctx.lineTo(sp, r * 1.9);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -953,10 +843,226 @@ export function drawParticles(ctx: Ctx, ps: Particle[]): void {
   }
   ctx.globalAlpha = 1;
 }
+// ---------- Bos ----------
+// Warna berubah tiap fase. Bagian yang menyerang menyala terang sesaat sebelum
+// menembak, jadi pemain bisa membaca serangannya.
+export function drawBoss(ctx: Ctx, b: Boss, t: number): void {
+  if (b.kind === 0) drawBossFish(ctx, b, t);
+  else if (b.kind === 1) drawBossMarlin(ctx, b, t);
+  else drawKraken(ctx, b, t);
+}
+
+// Anomali Ikan: ikan raksasa bermutasi dengan bintik cahaya, mata tak sama,
+// dan mulut bergigi. Menyambar ke bawah saat mulutnya berkedip.
+function drawBossFish(ctx: Ctx, b: Boss, t: number): void {
+  const hit = b.flash > 0;
+  const col = b.phase === 1 ? "#2dd4bf" : b.phase === 2 ? "#fb923c" : "#f43f5e";
+  const dark = b.phase === 1 ? "#042f2e" : b.phase === 2 ? "#431407" : "#450a0a";
+  const r = b.r;
+  const charge = b.fireCd > 0 && b.fireCd < 0.5 ? 1 - b.fireCd / 0.5 : 0;
+  const warn = b.mode === 1 ? (Math.sin(t * 36) > 0 ? 1 : 0.2) : 0;
+
+  ctx.save();
+  ctx.translate(b.x, b.y);
+
+  if (b.mode === 2) {
+    const tg = ctx.createLinearGradient(0, 0, 0, -r * 3);
+    tg.addColorStop(0, "rgba(94, 234, 212, 0.45)");
+    tg.addColorStop(1, "rgba(94, 234, 212, 0)");
+    ctx.fillStyle = tg;
+    ctx.fillRect(-r * 0.8, -r * 3, r * 1.6, r * 3);
+  }
+
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 22;
+
+  // ekor besar di atas
+  const wag = Math.sin(t * 4) * r * 0.25;
+  ctx.fillStyle = hit ? "#ffffff" : dark;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.3, -r * 0.8);
+  ctx.lineTo(wag - r * 1.0, -r * 1.9);
+  ctx.lineTo(wag, -r * 1.55);
+  ctx.lineTo(wag + r * 1.0, -r * 1.9);
+  ctx.lineTo(r * 0.3, -r * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // sirip samping bergerigi
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * r * 0.9, -r * 0.5);
+    ctx.lineTo(side * r * 1.7, -r * 0.1 + Math.sin(t * 3 + side) * 5);
+    ctx.lineTo(side * r * 1.35, r * 0.15);
+    ctx.lineTo(side * r * 1.8, r * 0.5);
+    ctx.lineTo(side * r * 0.95, r * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // badan
+  ctx.fillStyle = hit ? "#ffffff" : dark;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.05, r * 1.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // bintik anomali yang berdenyut
+  ctx.shadowBlur = 0;
+  const spots: [number, number, number][] = [
+    [-0.5, -0.5, 6],
+    [0.45, -0.35, 8],
+    [-0.15, -0.9, 5],
+    [0.6, 0.1, 5],
+    [-0.65, 0.05, 7],
+  ];
+  spots.forEach(([sx, sy, sr], i) => {
+    ctx.globalAlpha = 0.35 + Math.sin(t * 3 + i * 1.3) * 0.25;
+    ctx.fillStyle = i % 2 ? "#a3e635" : col;
+    ctx.beginPath();
+    ctx.arc(sx * r, sy * r, sr, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // mulut bergigi di bawah
+  const open = 0.15 + Math.max(charge, warn) * 0.35;
+  ctx.fillStyle = `rgba(254, 240, 138, ${0.15 + Math.max(charge, warn) * 0.8})`;
+  ctx.shadowColor = "#fde047";
+  ctx.shadowBlur = Math.max(charge, warn) * 24;
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.82, r * 0.62, r * open + 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#fefce8";
+  for (let i = -3; i <= 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * r * 0.17 - 4, r * 0.7);
+    ctx.lineTo(i * r * 0.17, r * 0.7 + 9 + (i % 2 ? 3 : 0));
+    ctx.lineTo(i * r * 0.17 + 4, r * 0.7);
+    ctx.fill();
+  }
+
+  // mata tak sama besar
+  ctx.fillStyle = "#fef9c3";
+  ctx.beginPath();
+  ctx.arc(-r * 0.4, r * 0.18, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(r * 0.42, r * 0.22, r * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(-r * 0.42, r * 0.04, 3, r * 0.28);
+  ctx.fillRect(r * 0.4, r * 0.12, 2.4, r * 0.2);
+  ctx.restore();
+}
+
+// Anomali Marlin: ikan pedang raksasa. Pedang di bawah menyala sebelum menusuk.
+function drawBossMarlin(ctx: Ctx, b: Boss, t: number): void {
+  const hit = b.flash > 0;
+  const col = b.phase === 1 ? "#60a5fa" : b.phase === 2 ? "#fb923c" : "#f43f5e";
+  const dark = b.phase === 1 ? "#172554" : b.phase === 2 ? "#431407" : "#450a0a";
+  const r = b.r;
+  const warn = b.mode === 1 ? (Math.sin(t * 40) > 0 ? 1 : 0.25) : 0;
+  const swordLen = r * 1.7;
+
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 20;
+
+  if (b.mode === 2) {
+    const tg = ctx.createLinearGradient(0, 0, 0, -r * 4);
+    tg.addColorStop(0, "rgba(147, 197, 253, 0.5)");
+    tg.addColorStop(1, "rgba(147, 197, 253, 0)");
+    ctx.fillStyle = tg;
+    ctx.fillRect(-r * 0.6, -r * 4, r * 1.2, r * 4);
+  }
+
+  // ekor bercabang di atas
+  const wag = Math.sin(t * 5) * r * 0.2;
+  ctx.fillStyle = hit ? "#ffffff" : dark;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.15, -r * 1.3);
+  ctx.lineTo(wag - r * 0.95, -r * 2.1);
+  ctx.lineTo(wag - r * 0.25, -r * 1.7);
+  ctx.lineTo(wag, -r * 1.95);
+  ctx.lineTo(wag + r * 0.25, -r * 1.7);
+  ctx.lineTo(wag + r * 0.95, -r * 2.1);
+  ctx.lineTo(r * 0.15, -r * 1.3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // sirip dada menyapu ke belakang
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * r * 0.35, r * 0.2);
+    ctx.lineTo(side * r * 1.5, -r * 0.55 + Math.sin(t * 6 + side) * 4);
+    ctx.lineTo(side * r * 0.5, -r * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // pedang
+  const sg = ctx.createLinearGradient(0, r * 0.9, 0, r * 0.9 + swordLen);
+  sg.addColorStop(0, hit ? "#ffffff" : "#e2e8f0");
+  sg.addColorStop(1, warn > 0 ? "#ffffff" : col);
+  ctx.fillStyle = sg;
+  ctx.shadowBlur = 10 + warn * 26;
+  ctx.shadowColor = warn > 0 ? "#fef08a" : col;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.14, r * 0.85);
+  ctx.lineTo(0, r * 0.9 + swordLen);
+  ctx.lineTo(r * 0.14, r * 0.85);
+  ctx.closePath();
+  ctx.fill();
+
+  // badan memanjang
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 20;
+  const bg = ctx.createLinearGradient(-r * 0.7, 0, r * 0.7, 0);
+  bg.addColorStop(0, dark);
+  bg.addColorStop(0.5, hit ? "#ffffff" : col);
+  bg.addColorStop(1, dark);
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.1, r * 0.7, r * 1.35, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // garis belang
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const y = -r * 0.9 + i * r * 0.4;
+    const w = r * 0.6 * Math.sqrt(Math.max(0, 1 - ((y + r * 0.1) / (r * 1.35)) ** 2));
+    ctx.beginPath();
+    ctx.moveTo(-w, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // mata
+  ctx.fillStyle = warn > 0 ? "#fef08a" : "#fde047";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(side * r * 0.4, r * 0.7, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 // ---------- Boss: Kraken Kosmik ----------
 // Warna berubah tiap fase (ungu, oranye, merah). Mata menyala terang sesaat
 // sebelum menembak, jadi pemain bisa membaca serangannya.
-export function drawBoss(ctx: Ctx, b: Boss, t: number): void {
+function drawKraken(ctx: Ctx, b: Boss, t: number): void {
   const hit = b.flash > 0;
   const col = b.phase === 1 ? "#a78bfa" : b.phase === 2 ? "#fb923c" : "#f43f5e";
   const dark = b.phase === 1 ? "#3b0764" : b.phase === 2 ? "#7c2d12" : "#7f1d1d";
@@ -1042,7 +1148,7 @@ export function drawBossBar(ctx: Ctx, b: Boss): void {
   ctx.textAlign = "center";
   ctx.font = "700 10px system-ui, sans-serif";
   ctx.fillStyle = "#cbd5e1";
-  ctx.fillText("KRAKEN KOSMIK", x + w / 2, y - 5);
+  ctx.fillText(BOSSES[b.kind]?.name.toUpperCase() ?? "BOS", x + w / 2, y - 5);
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
   ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
   ctx.fillStyle = col;

@@ -33,6 +33,11 @@ export interface Boss {
   ringCd: number;
   minionCd: number;
   ringTurn: number;
+  kind: number; // 0 anomali ikan, 1 anomali marlin, 2 anomali kraken
+  mode: number; // ikan/marlin: 0 biasa, 1 membidik, 2 menyambar, 3 kembali
+  modeT: number;
+  tx: number;
+  dashCd: number;
 }
 
 export interface Banner {
@@ -59,7 +64,7 @@ export interface FloatText {
   color: string;
 }
 
-export type BulletKind = "arrow" | "needle" | "plasma" | "missile" | "bolt";
+export type BulletKind = "bubble" | "needle" | "plasma" | "missile" | "bolt";
 
 export interface Bullet {
   x: number;
@@ -126,4 +131,4 @@ export interface WasmApi {
   fire_interval: (level: number) => number;
   bullet_damage: (level: number) => number;
   Rng: new (seed: number) => { next_f32(): number };
-}
+}

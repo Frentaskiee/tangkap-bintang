@@ -1,5 +1,5 @@
 import type { BulletKind } from "./types.js";
-import { drawPlayer, levelColor } from "./draw.js";
+import { levelColor } from "./draw.js";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -37,7 +37,7 @@ export const SHIPS: ShipDef[] = [
     id: "kolibri",
     name: "Kolibri",
     role: "Seimbang",
-    bullet: "Panah",
+    bullet: "Gelembung",
     accent: "#22d3ee",
     lives: 3,
     hit: 11,
@@ -50,9 +50,9 @@ export const SHIPS: ShipDef[] = [
   },
   {
     id: "elang",
-    name: "Elang",
+    name: "Hiu",
     role: "Pencegat cepat, badan kecil",
-    bullet: "Jarum",
+    bullet: "Harpun",
     accent: "#34d399",
     lives: 3,
     hit: 8,
@@ -65,9 +65,9 @@ export const SHIPS: ShipDef[] = [
   },
   {
     id: "badai",
-    name: "Badai",
+    name: "Paus",
     role: "Kapal berat, pelan",
-    bullet: "Plasma tembus",
+    bullet: "Gelembung besar tembus",
     accent: "#fb923c",
     lives: 4,
     hit: 14,
@@ -81,8 +81,8 @@ export const SHIPS: ShipDef[] = [
   {
     id: "siluman",
     name: "Siluman",
-    role: "Sayap terbang senyap",
-    bullet: "Rudal pelacak",
+    role: "Senyap, torpedo pelacak",
+    bullet: "Torpedo pelacak",
     accent: "#c084fc",
     lives: 3,
     hit: 10,
@@ -95,9 +95,9 @@ export const SHIPS: ShipDef[] = [
   },
   {
     id: "petir",
-    name: "Petir",
-    role: "Sayap maju, tembak zigzag",
-    bullet: "Petir gelombang",
+    name: "Belut",
+    role: "Sengatan listrik melebar",
+    bullet: "Sengatan listrik",
     accent: "#facc15",
     lives: 3,
     hit: 10,
@@ -166,7 +166,7 @@ export function pattern(id: string, lv: number): Shot[] {
     }
     default: {
       const r = L >= 4 ? 5 : 3.5;
-      const mk = (dx: number, vx = 0): Shot => ({ dx, vx, vy: -520, r, kind: "arrow" });
+      const mk = (dx: number, vx = 0): Shot => ({ dx, vx, vy: -520, r, kind: "bubble" });
       if (L === 1) return [mk(0)];
       if (L === 2) return [mk(-8), mk(8)];
       return [mk(0), mk(-8, -90), mk(8, 90)];
@@ -174,7 +174,7 @@ export function pattern(id: string, lv: number): Shot[] {
   }
 }
 
-// ---------- Gambar pesawat ----------
+// ---------- Gambar kapal selam (tampak atas) ----------
 export function drawShip(
   ctx: Ctx,
   id: string,
@@ -185,18 +185,26 @@ export function drawShip(
   ghost: boolean,
 ): void {
   const lv = Math.min(Math.max(Math.round(level), 1), 4);
+  ctx.save();
+  ctx.translate(x, y);
+  if (ghost) ctx.globalAlpha = 0.4;
   switch (id) {
     case "elang":
-      return drawElang(ctx, x, y, t, lv, ghost);
+      drawHiu(ctx, t, lv);
+      break;
     case "badai":
-      return drawBadai(ctx, x, y, t, lv, ghost);
+      drawPaus(ctx, t, lv);
+      break;
     case "siluman":
-      return drawSiluman(ctx, x, y, t, lv, ghost);
+      drawSiluman(ctx, t, lv);
+      break;
     case "petir":
-      return drawPetir(ctx, x, y, t, lv, ghost);
+      drawBelut(ctx, t, lv);
+      break;
     default:
-      return drawPlayer(ctx, x, y, t, lv, ghost);
+      drawKolibri(ctx, t, lv);
   }
+  ctx.restore();
 }
 
 function aura(ctx: Ctx, color: string, r: number): void {
@@ -209,17 +217,29 @@ function aura(ctx: Ctx, color: string, r: number): void {
   ctx.fill();
 }
 
-function flame(ctx: Ctx, x: number, y: number, len: number, w: number, tint = "#fbbf24"): void {
-  const g = ctx.createLinearGradient(0, y, 0, y + len);
-  g.addColorStop(0, "#fef3c7");
-  g.addColorStop(0.4, tint);
-  g.addColorStop(1, "rgba(244, 63, 94, 0)");
-  ctx.fillStyle = g;
+// Jejak gelembung di belakang kapal (pengganti api mesin).
+function wake(ctx: Ctx, t: number, x: number, y: number, n: number, spread = 3): void {
+  ctx.fillStyle = "rgba(207, 250, 254, 0.55)";
+  for (let i = 0; i < n; i++) {
+    const k = (t * 2.2 + i / n) % 1;
+    ctx.beginPath();
+    ctx.arc(x + Math.sin(t * 9 + i * 2.1) * spread, y + k * 26, 1.2 + (1 - k) * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function propeller(ctx: Ctx, t: number, x: number, y: number, size: number, color: string): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = "round";
+  const a = t * 30;
   ctx.beginPath();
-  ctx.moveTo(x - w, y);
-  ctx.lineTo(x, y + len);
-  ctx.lineTo(x + w, y);
-  ctx.closePath();
+  ctx.moveTo(x - Math.cos(a) * size, y - Math.sin(a) * size * 0.35);
+  ctx.lineTo(x + Math.cos(a) * size, y + Math.sin(a) * size * 0.35);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 1.6, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -232,51 +252,147 @@ function levelDots(ctx: Ctx, lv: number, y: number, color: string): void {
   }
 }
 
-// Elang: jet delta ramping. Lv2 + sayap canard, Lv3 + pod rudal, Lv4 + dua mesin.
-function drawElang(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost: boolean): void {
-  const acc = "#34d399";
-  ctx.save();
-  ctx.translate(x, y);
-  if (ghost) ctx.globalAlpha = 0.4;
-  if (lv >= 4) aura(ctx, "rgba(52, 211, 153, 0.3)", 38 + Math.sin(t * 5) * 3);
+// Lambung berbentuk cerutu: hidung di y = -nose, ekor di y = tail.
+function hullPath(ctx: Ctx, w: number, nose: number, tail: number): void {
+  ctx.beginPath();
+  ctx.moveTo(0, -nose);
+  ctx.bezierCurveTo(w, -nose + 8, w, tail - 14, w * 0.55, tail);
+  ctx.lineTo(-w * 0.55, tail);
+  ctx.bezierCurveTo(-w, tail - 14, -w, -nose + 8, 0, -nose);
+  ctx.closePath();
+}
 
-  const fl = 14 + lv * 2 + Math.sin(t * 40) * 4;
-  if (lv >= 4) {
-    flame(ctx, -3.5, 18, fl, 3);
-    flame(ctx, 3.5, 18, fl, 3);
-  } else {
-    flame(ctx, 0, 18, fl, 3.5);
+// Kolibri: kapal selam seimbang, sirip selam lebar yang mengepak.
+// Lv2 + tabung torpedo samping, Lv3 + moncong meriam, Lv4 + sirip kedua dan aura.
+function drawKolibri(ctx: Ctx, t: number, lv: number): void {
+  const core = levelColor(lv);
+  if (lv >= 4) aura(ctx, "rgba(34, 211, 238, 0.3)", 40 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 22, 5 + lv);
+
+  // sirip selam (flap pelan)
+  const flap = Math.sin(t * 6) * 0.08;
+  const span = 22 + lv * 4;
+  for (const side of [-1, 1]) {
+    for (let layer = 0; layer < (lv >= 4 ? 2 : 1); layer++) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.rotate(flap);
+      const yy = layer === 0 ? -4 : 8;
+      const sp = layer === 0 ? span : span * 0.72;
+      ctx.fillStyle = layer === 0 ? "#0e7490" : "#0891b2";
+      ctx.strokeStyle = "#67e8f9";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(5, yy - 5);
+      ctx.lineTo(sp, yy + 3);
+      ctx.lineTo(sp - 5, yy + 9);
+      ctx.lineTo(5, yy + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
-  const span = 24 + lv * 3;
+  // tabung torpedo samping (Lv2+), sejajar peluru ganda
+  if (lv >= 2) {
+    for (const px of [-8, 8]) {
+      ctx.fillStyle = "#082f49";
+      ctx.strokeStyle = core;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(px - 2.5, -26, 5, 22, 2.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // lambung
+  const bg = ctx.createLinearGradient(-9, 0, 9, 0);
+  bg.addColorStop(0, "#0c4a6e");
+  bg.addColorStop(0.5, "#22a4c8");
+  bg.addColorStop(1, "#0c4a6e");
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = "#22d3ee";
+  ctx.lineWidth = 2;
+  hullPath(ctx, 9, 28, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  // sirip ekor + baling-baling
+  ctx.fillStyle = "#0e7490";
+  ctx.beginPath();
+  ctx.moveTo(-5, 16);
+  ctx.lineTo(-12, 24);
+  ctx.lineTo(-3, 21);
+  ctx.moveTo(5, 16);
+  ctx.lineTo(12, 24);
+  ctx.lineTo(3, 21);
+  ctx.fill();
+  propeller(ctx, t, 0, 22, 6, "#a5f3fc");
+
+  // moncong meriam (Lv3+) dan periskop
+  ctx.strokeStyle = lv >= 3 ? core : "#e0f2fe";
+  ctx.lineWidth = lv >= 3 ? 2.5 : 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -28);
+  ctx.lineTo(0, -34);
+  ctx.stroke();
+
+  // menara + kaca depan menyala
+  ctx.fillStyle = "#075985";
+  ctx.strokeStyle = "#7dd3fc";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-4.5, -9, 9, 15, 4);
+  ctx.fill();
+  ctx.stroke();
+  const pulse = 2.4 + lv * 0.3 + Math.sin(t * 6) * 0.6;
+  ctx.shadowColor = core;
+  ctx.shadowBlur = 10 + lv * 2;
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(0, -4, pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  levelDots(ctx, lv, 11, core);
+}
+
+// Hiu: kapal selam ramping berhidung runcing, sirip dada menyapu ke belakang,
+// ekor bercabang. Lv2 + sirip depan, Lv3 + tabung torpedo, Lv4 + aura.
+function drawHiu(ctx: Ctx, t: number, lv: number): void {
+  const acc = "#34d399";
+  if (lv >= 4) aura(ctx, "rgba(52, 211, 153, 0.3)", 38 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 24, 4 + lv, 2);
+
+  const span = 22 + lv * 3;
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
-    // sayap delta
     const wg = ctx.createLinearGradient(3, 0, span, 0);
     wg.addColorStop(0, "#064e3b");
     wg.addColorStop(1, "#10b981");
     ctx.fillStyle = wg;
     ctx.strokeStyle = "#a7f3d0";
     ctx.lineWidth = 1.4;
+    // sirip dada
     ctx.beginPath();
-    ctx.moveTo(3, -12);
-    ctx.lineTo(span, 15);
-    ctx.lineTo(span - 7, 20);
-    ctx.lineTo(4, 13);
+    ctx.moveTo(3, -10);
+    ctx.lineTo(span, 14);
+    ctx.lineTo(span - 8, 17);
+    ctx.lineTo(4, 8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // sirip ekor
+    // ekor bercabang
     ctx.fillStyle = "#065f46";
     ctx.beginPath();
-    ctx.moveTo(4, 8);
-    ctx.lineTo(9, 21);
-    ctx.lineTo(4, 20);
+    ctx.moveTo(2, 14);
+    ctx.lineTo(11, 28);
+    ctx.lineTo(3, 24);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // canard (Lv2+)
     if (lv >= 2) {
       ctx.fillStyle = "#059669";
       ctx.beginPath();
@@ -287,19 +403,17 @@ function drawElang(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost:
       ctx.fill();
       ctx.stroke();
     }
-    // pod rudal di ujung sayap (Lv3+)
     if (lv >= 3) {
       ctx.fillStyle = "#022c22";
       ctx.strokeStyle = acc;
       ctx.beginPath();
-      ctx.roundRect(span - 6, 6, 4, 14, 2);
+      ctx.roundRect(span - 7, 5, 4, 13, 2);
       ctx.fill();
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // badan
   const bg = ctx.createLinearGradient(-5, 0, 5, 0);
   bg.addColorStop(0, "#064e3b");
   bg.addColorStop(0.5, "#34d399");
@@ -307,137 +421,119 @@ function drawElang(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost:
   ctx.fillStyle = bg;
   ctx.strokeStyle = "#6ee7b7";
   ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(0, -36);
-  ctx.lineTo(4.5, -8);
-  ctx.lineTo(3.5, 18);
-  ctx.lineTo(-3.5, 18);
-  ctx.lineTo(-4.5, -8);
-  ctx.closePath();
+  hullPath(ctx, 5.5, 37, 20);
   ctx.fill();
   ctx.stroke();
 
-  // kanopi
-  ctx.fillStyle = "#ecfdf5";
+  // sirip punggung (menara tipis) dan kaca
+  ctx.fillStyle = "#047857";
   ctx.beginPath();
-  ctx.ellipse(0, -12, 2.2, 6, 0, 0, Math.PI * 2);
+  ctx.moveTo(0, -14);
+  ctx.lineTo(2.6, -2);
+  ctx.lineTo(0, 6);
+  ctx.lineTo(-2.6, -2);
+  ctx.closePath();
   ctx.fill();
-
+  ctx.stroke();
   ctx.shadowColor = acc;
   ctx.shadowBlur = 8;
   ctx.fillStyle = levelColor(lv);
   ctx.beginPath();
-  ctx.arc(0, 3, 2 + lv * 0.3, 0, Math.PI * 2);
+  ctx.arc(0, -20, 1.8 + lv * 0.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
-  levelDots(ctx, lv, 12, "#ecfdf5");
-  ctx.restore();
+  propeller(ctx, t, 0, 22, 4.5, "#d1fae5");
+  levelDots(ctx, lv, 13, "#ecfdf5");
 }
 
-// Badai: kapal tempur berat, dua nacelle dan meriam di tiap lambung.
-function drawBadai(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost: boolean): void {
+// Paus: kapal selam berat, dua tangki di sisi, menara besar.
+// Lv2 + meriam di tangki, Lv3 + pelat baja, Lv4 + aura.
+function drawPaus(ctx: Ctx, t: number, lv: number): void {
   const acc = "#fb923c";
-  ctx.save();
-  ctx.translate(x, y);
-  if (ghost) ctx.globalAlpha = 0.4;
-  if (lv >= 4) aura(ctx, "rgba(251, 146, 60, 0.32)", 44 + Math.sin(t * 5) * 3);
+  if (lv >= 4) aura(ctx, "rgba(251, 146, 60, 0.3)", 44 + Math.sin(t * 5) * 3);
+  wake(ctx, t, -14, 24, 3 + lv, 3);
+  wake(ctx, t + 0.3, 14, 24, 3 + lv, 3);
 
-  const fl = 12 + lv * 2 + Math.sin(t * 35) * 3;
-  for (const fx of [-14, 0, 14]) {
-    if (fx === 0 && lv < 3) continue;
-    flame(ctx, fx, 20, fl, 4, "#fb923c");
-  }
-
-  // strut penghubung
-  ctx.fillStyle = "#292524";
   ctx.strokeStyle = acc;
   ctx.lineWidth = 1.5;
+  // palang penghubung
+  ctx.fillStyle = "#292524";
   ctx.beginPath();
-  ctx.roundRect(-16, -4, 32, 12, 3);
+  ctx.roundRect(-16, -2, 32, 11, 3);
   ctx.fill();
   ctx.stroke();
 
-  // nacelle kiri-kanan
   for (const nx of [-14, 14]) {
     const g = ctx.createLinearGradient(nx - 5, 0, nx + 5, 0);
     g.addColorStop(0, "#1c1917");
     g.addColorStop(0.5, "#57534e");
     g.addColorStop(1, "#1c1917");
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(nx - 5, -12);
-    ctx.quadraticCurveTo(nx, -20, nx + 5, -12);
-    ctx.lineTo(nx + 5.5, 20);
-    ctx.lineTo(nx - 5.5, 20);
-    ctx.closePath();
+    ctx.save();
+    ctx.translate(nx, 0);
+    hullPath(ctx, 5.5, 22, 20);
     ctx.fill();
     ctx.stroke();
-    // meriam nacelle (Lv2+, sejajar peluru ganda)
+    ctx.restore();
     if (lv >= 2) {
       ctx.fillStyle = "#0c0a09";
       ctx.beginPath();
-      ctx.roundRect(nx - 2, -26, 4, 14, 1.5);
+      ctx.roundRect(nx - 2, -28, 4, 14, 1.5);
       ctx.fill();
       ctx.stroke();
     }
-    // pelat baja (Lv3+)
     if (lv >= 3) {
       ctx.fillStyle = acc;
-      ctx.fillRect(nx - 4, 4, 8, 2);
-      ctx.fillRect(nx - 4, 10, 8, 2);
+      ctx.fillRect(nx - 4, 5, 8, 2);
+      ctx.fillRect(nx - 4, 11, 8, 2);
     }
+    propeller(ctx, t + nx, nx, 22, 5, "#fed7aa");
   }
 
-  // lambung tengah
-  const hg = ctx.createLinearGradient(-8, 0, 8, 0);
+  const hg = ctx.createLinearGradient(-9, 0, 9, 0);
   hg.addColorStop(0, "#292524");
   hg.addColorStop(0.5, "#78716c");
   hg.addColorStop(1, "#292524");
   ctx.fillStyle = hg;
-  ctx.beginPath();
-  ctx.moveTo(0, -24);
-  ctx.lineTo(8, -8);
-  ctx.lineTo(8, 16);
-  ctx.lineTo(-8, 16);
-  ctx.lineTo(-8, -8);
-  ctx.closePath();
+  hullPath(ctx, 9, 26, 18);
   ctx.fill();
   ctx.stroke();
 
-  // meriam utama
+  // meriam utama di hidung
   ctx.fillStyle = "#0c0a09";
   ctx.beginPath();
-  ctx.roundRect(-3, -34, 6, 14, 2);
+  ctx.roundRect(-3, -36, 6, 13, 2);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = lv >= 3 ? levelColor(lv) : acc;
-  ctx.fillRect(-2, -35, 4, 3);
+  ctx.fillRect(-2, -37, 4, 3);
 
-  // kokpit
+  // menara dengan jendela bulat
+  ctx.fillStyle = "#44403c";
+  ctx.beginPath();
+  ctx.roundRect(-5, -10, 10, 18, 4);
+  ctx.fill();
+  ctx.stroke();
   ctx.shadowColor = acc;
   ctx.shadowBlur = 10;
   ctx.fillStyle = "#fed7aa";
   ctx.beginPath();
-  ctx.ellipse(0, -4, 3.5, 6, 0, 0, Math.PI * 2);
+  ctx.arc(0, -4, 2.6, 0, Math.PI * 2);
+  ctx.arc(0, 3, 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
-  levelDots(ctx, lv, 11, acc);
-  ctx.restore();
+  levelDots(ctx, lv, 14, acc);
 }
 
-// Siluman: sayap terbang, tepi belakang bergerigi, mesin redup.
-function drawSiluman(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost: boolean): void {
+// Siluman: kapal selam pipih seperti pari manta, tepi belakang bergerigi.
+// Lv2 + rak torpedo, Lv3 + sayap lebih lebar, Lv4 + aura.
+function drawSiluman(ctx: Ctx, t: number, lv: number): void {
   const acc = "#c084fc";
-  ctx.save();
-  ctx.translate(x, y);
-  if (ghost) ctx.globalAlpha = 0.4;
-  if (lv >= 4) aura(ctx, "rgba(192, 132, 252, 0.32)", 42 + Math.sin(t * 5) * 3);
+  if (lv >= 4) aura(ctx, "rgba(192, 132, 252, 0.3)", 42 + Math.sin(t * 5) * 3);
+  wake(ctx, t, -6, 16, 3 + lv, 2);
+  wake(ctx, t + 0.4, 6, 16, 3 + lv, 2);
 
-  const fl = 7 + lv + Math.sin(t * 30) * 2;
-  flame(ctx, -6, 13, fl, 3, "#c084fc");
-  flame(ctx, 6, 13, fl, 3, "#c084fc");
-
-  const w = 26 + lv * 2;
+  const w = 24 + lv * 2;
   const g = ctx.createLinearGradient(-w, 0, w, 0);
   g.addColorStop(0, "#1e1b4b");
   g.addColorStop(0.5, "#4c1d95");
@@ -447,19 +543,27 @@ function drawSiluman(ctx: Ctx, x: number, y: number, t: number, lv: number, ghos
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(0, -30);
-  ctx.lineTo(w, 13);
+  ctx.quadraticCurveTo(w * 0.55, -14, w, 12);
   ctx.lineTo(w * 0.62, 9);
   ctx.lineTo(w * 0.36, 17);
   ctx.lineTo(0, 11);
   ctx.lineTo(-w * 0.36, 17);
   ctx.lineTo(-w * 0.62, 9);
-  ctx.lineTo(-w, 13);
+  ctx.lineTo(-w, 12);
+  ctx.quadraticCurveTo(-w * 0.55, -14, 0, -30);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // garis panel
-  ctx.strokeStyle = "rgba(216, 180, 254, 0.45)";
+  // ekor panjang tipis seperti pari
+  ctx.strokeStyle = "rgba(216, 180, 254, 0.7)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, 11);
+  ctx.quadraticCurveTo(Math.sin(t * 4) * 4, 20, Math.sin(t * 4 + 1) * 5, 28);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(216, 180, 254, 0.4)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, -24);
@@ -470,7 +574,6 @@ function drawSiluman(ctx: Ctx, x: number, y: number, t: number, lv: number, ghos
   ctx.lineTo(w * 0.7, 9);
   ctx.stroke();
 
-  // rak rudal di bawah sayap (Lv2+: sejajar rudal ganda)
   if (lv >= 2) {
     ctx.fillStyle = "#0f0a1f";
     ctx.strokeStyle = acc;
@@ -484,7 +587,6 @@ function drawSiluman(ctx: Ctx, x: number, y: number, t: number, lv: number, ghos
     }
   }
 
-  // kokpit celah
   ctx.shadowColor = acc;
   ctx.shadowBlur = 10;
   ctx.fillStyle = levelColor(lv);
@@ -496,76 +598,60 @@ function drawSiluman(ctx: Ctx, x: number, y: number, t: number, lv: number, ghos
   ctx.fill();
   ctx.shadowBlur = 0;
   levelDots(ctx, lv, 5, "#e9d5ff");
-  ctx.restore();
 }
 
-// Petir: sayap menyapu ke depan, dua boom ekor, kumparan listrik di antaranya.
-function drawPetir(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost: boolean): void {
+// Belut: kapal selam panjang bersegmen dengan dua elektroda di hidung.
+// Lv2 + sirip, Lv3 + busur listrik di antara elektroda, Lv4 + aura.
+function drawBelut(ctx: Ctx, t: number, lv: number): void {
   const acc = "#facc15";
-  ctx.save();
-  ctx.translate(x, y);
-  if (ghost) ctx.globalAlpha = 0.4;
   if (lv >= 4) aura(ctx, "rgba(250, 204, 21, 0.3)", 42 + Math.sin(t * 5) * 3);
+  wake(ctx, t, 0, 26, 4 + lv, 3);
 
-  const fl = 12 + lv * 2 + Math.sin(t * 40) * 3;
-  flame(ctx, -12, 20, fl, 3);
-  flame(ctx, 12, 20, fl, 3);
-
-  const span = 26 + lv * 3;
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.scale(side, 1);
-    // sayap menyapu ke depan
-    const wg = ctx.createLinearGradient(4, 0, span, 0);
-    wg.addColorStop(0, "#713f12");
-    wg.addColorStop(1, "#ca8a04");
-    ctx.fillStyle = wg;
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(4, 10);
-    ctx.lineTo(span, -14);
-    ctx.lineTo(span + 1, -8);
-    ctx.lineTo(10, 16);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // boom ekor
-    ctx.fillStyle = "#422006";
-    ctx.beginPath();
-    ctx.moveTo(12, -16);
-    ctx.lineTo(14.5, -8);
-    ctx.lineTo(14, 20);
-    ctx.lineTo(10, 20);
-    ctx.lineTo(9.5, -8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // elektroda ujung sayap (Lv2+)
-    if (lv >= 2) {
-      ctx.fillStyle = "#fef9c3";
-      ctx.fillRect(span - 1, -19, 2.2, 6);
+  // sirip samping bergelombang (Lv2+)
+  if (lv >= 2) {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = "#854d0e";
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(side * 5, -2);
+      ctx.lineTo(side * (14 + lv * 2), 6 + Math.sin(t * 8 + side) * 2);
+      ctx.lineTo(side * 5, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
-    ctx.restore();
   }
 
-  // busur listrik antar boom (Lv3+)
+  // elektroda hidung
+  ctx.strokeStyle = "#fde047";
+  ctx.lineWidth = 2;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 4, -26);
+    ctx.lineTo(side * 9, -36);
+    ctx.stroke();
+    ctx.fillStyle = "#fef9c3";
+    ctx.beginPath();
+    ctx.arc(side * 9, -36, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
   if (lv >= 3) {
-    ctx.strokeStyle = `rgba(254, 249, 195, ${0.5 + Math.sin(t * 30) * 0.3})`;
+    ctx.strokeStyle = `rgba(254, 249, 195, ${0.6 + Math.sin(t * 30) * 0.3})`;
     ctx.shadowColor = acc;
     ctx.shadowBlur = 8;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(-10, -10);
-    ctx.lineTo(-5, -14 + Math.sin(t * 25) * 2);
-    ctx.lineTo(0, -8 - Math.sin(t * 31) * 2);
-    ctx.lineTo(5, -14 + Math.sin(t * 28) * 2);
-    ctx.lineTo(10, -10);
+    ctx.moveTo(-9, -36);
+    ctx.lineTo(-4, -39 + Math.sin(t * 25) * 2);
+    ctx.lineTo(0, -34 - Math.sin(t * 31) * 2);
+    ctx.lineTo(4, -39 + Math.sin(t * 28) * 2);
+    ctx.lineTo(9, -36);
     ctx.stroke();
     ctx.shadowBlur = 0;
   }
 
-  // pod tengah
+  // badan panjang bersegmen
   const bg = ctx.createLinearGradient(-6, 0, 6, 0);
   bg.addColorStop(0, "#713f12");
   bg.addColorStop(0.5, "#eab308");
@@ -573,16 +659,18 @@ function drawPetir(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost:
   ctx.fillStyle = bg;
   ctx.strokeStyle = "#fde047";
   ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(0, -32);
-  ctx.quadraticCurveTo(7, -14, 5.5, 8);
-  ctx.lineTo(3, 18);
-  ctx.lineTo(-3, 18);
-  ctx.lineTo(-5.5, 8);
-  ctx.quadraticCurveTo(-7, -14, 0, -32);
-  ctx.closePath();
+  hullPath(ctx, 6.5, 28, 26);
   ctx.fill();
   ctx.stroke();
+  ctx.strokeStyle = "rgba(66, 32, 6, 0.8)";
+  ctx.lineWidth = 1.4;
+  for (let y = -18; y <= 20; y += 8) {
+    const hw = 5.6 * Math.sqrt(Math.max(0.2, 1 - Math.abs(y + 2) / 34));
+    ctx.beginPath();
+    ctx.moveTo(-hw, y);
+    ctx.lineTo(hw, y);
+    ctx.stroke();
+  }
 
   // lambang petir
   ctx.fillStyle = "#422006";
@@ -596,6 +684,6 @@ function drawPetir(ctx: Ctx, x: number, y: number, t: number, lv: number, ghost:
   ctx.closePath();
   ctx.fill();
 
-  levelDots(ctx, lv, 14, "#fef9c3");
-  ctx.restore();
+  propeller(ctx, t, 0, 28, 4.5, "#fef9c3");
+  levelDots(ctx, lv, 17, "#fef9c3");
 }

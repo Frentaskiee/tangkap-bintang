@@ -1,4 +1,4 @@
-// Data musuh dan level. Semua angka keseimbangan game ada di sini.
+// Data musuh, bos, dan level. Semua angka keseimbangan game ada di sini.
 
 export interface EnemyDef {
   name: string;
@@ -10,10 +10,10 @@ export interface EnemyDef {
   drop: number; // peluang menjatuhkan power-up
 }
 
-// 0 serpihan, 1 ubur-ubur, 2 nautilus (tank), 3 pemancing (penembak),
+// 0 teri, 1 ubur, 2 nautilus (tank), 3 pemancing (penembak),
 // 4 barakuda (menyerang lurus), 5 cumi (tembakan tiga arah), 6 ranjau (meledak)
 export const ENEMIES: Record<number, EnemyDef> = {
-  0: { name: "Serpihan", r: 13, hp: 1, points: 10, speed: 1, color: "#a78bfa", drop: 0.1 },
+  0: { name: "Teri", r: 13, hp: 1, points: 10, speed: 1, color: "#a78bfa", drop: 0.1 },
   1: { name: "Ubur", r: 16, hp: 2, points: 20, speed: 0.8, color: "#f472b6", drop: 0.12 },
   2: { name: "Nautilus", r: 24, hp: 4, points: 40, speed: 0.5, color: "#fbbf24", drop: 1 },
   3: { name: "Pemancing", r: 15, hp: 3, points: 35, speed: 0.7, color: "#f87171", drop: 0.25 },
@@ -24,103 +24,71 @@ export const ENEMIES: Record<number, EnemyDef> = {
 
 export const SHOOTER_KINDS = [3, 5];
 
+// Bos: muncul di akhir level 5, 10, 15, lalu berulang tiap 5 level.
+export interface BossDef {
+  name: string;
+  hp: number;
+}
+
+export const BOSSES: BossDef[] = [
+  { name: "Anomali Ikan", hp: 150 },
+  { name: "Anomali Marlin", hp: 240 },
+  { name: "Anomali Kraken", hp: 360 },
+];
+
+export function bossKind(n: number): number {
+  return (Math.floor(n / 5) - 1) % BOSSES.length;
+}
+
+// HP bos naik 35% tiap putaran 15 level.
+export function bossHp(n: number): number {
+  const loop = Math.floor((n - 1) / 15);
+  return Math.round(BOSSES[bossKind(n)].hp * (1 + loop * 0.35));
+}
+
 export interface LevelCfg {
   name: string;
   goal: number; // poin yang dikumpulkan untuk menamatkan level
   weights: [kind: number, weight: number][];
   speed: number; // pengali kecepatan musuh
   interval: number; // jeda antar kemunculan (detik)
-  formation: number; // peluang formasi scout (0..1)
+  formation: number; // peluang formasi teri (0..1)
   shooters: number; // batas penembak di layar
   boss: boolean;
 }
 
+const lv = (
+  name: string,
+  goal: number,
+  weights: [number, number][],
+  speed: number,
+  interval: number,
+  formation: number,
+  shooters: number,
+  boss = false,
+): LevelCfg => ({ name, goal, weights, speed, interval, formation, shooters, boss });
+
 export const LEVELS: LevelCfg[] = [
-  {
-    name: "Perairan Dangkal",
-    goal: 100,
-    weights: [[0, 1]],
-    speed: 0.85,
-    interval: 1.2,
-    formation: 0,
-    shooters: 0,
-    boss: false,
-  },
-  {
-    name: "Terumbu Karang",
-    goal: 200,
-    weights: [[0, 3], [1, 2]],
-    speed: 0.9,
-    interval: 1.1,
-    formation: 0.1,
-    shooters: 0,
-    boss: false,
-  },
-  {
-    name: "Arus Deras",
-    goal: 300,
-    weights: [[0, 3], [1, 2], [4, 3]],
-    speed: 1,
-    interval: 1,
-    formation: 0.2,
-    shooters: 0,
-    boss: false,
-  },
-  {
-    name: "Palung Gelap",
-    goal: 400,
-    weights: [[0, 2], [1, 2], [4, 2], [3, 2]],
-    speed: 1,
-    interval: 0.95,
-    formation: 0.2,
-    shooters: 1,
-    boss: true,
-  },
-  {
-    name: "Ladang Ranjau",
-    goal: 450,
-    weights: [[0, 2], [1, 1], [4, 2], [6, 3]],
-    speed: 1.05,
-    interval: 0.95,
-    formation: 0.25,
-    shooters: 1,
-    boss: false,
-  },
-  {
-    name: "Gua Cangkang",
-    goal: 520,
-    weights: [[0, 1], [1, 2], [2, 3], [3, 1], [5, 2]],
-    speed: 1.1,
-    interval: 0.95,
-    formation: 0.25,
-    shooters: 2,
-    boss: false,
-  },
-  {
-    name: "Badai Kosmik",
-    goal: 600,
-    weights: [[0, 2], [1, 2], [2, 1], [4, 3], [5, 2], [6, 2]],
-    speed: 1.15,
-    interval: 0.9,
-    formation: 0.35,
-    shooters: 2,
-    boss: false,
-  },
-  {
-    name: "Sarang Kraken",
-    goal: 700,
-    weights: [[0, 2], [1, 2], [2, 1], [3, 1], [4, 2], [5, 2], [6, 2]],
-    speed: 1.2,
-    interval: 0.85,
-    formation: 0.35,
-    shooters: 2,
-    boss: true,
-  },
+  lv("Perairan Dangkal", 100, [[0, 1]], 0.9, 1.2, 0, 0),
+  lv("Terumbu Karang", 180, [[0, 3], [1, 2]], 0.95, 1.1, 0.1, 0),
+  lv("Hutan Rumput Laut", 260, [[0, 3], [1, 2], [4, 2]], 1, 1, 0.2, 0),
+  lv("Arus Deras", 340, [[0, 2], [1, 2], [4, 3], [3, 1]], 1.05, 0.95, 0.2, 1),
+  lv("Perairan Anomali", 420, [[0, 2], [1, 2], [4, 2], [3, 2]], 1.1, 0.9, 0.25, 1, true),
+  lv("Ladang Ranjau", 480, [[0, 2], [4, 2], [6, 3], [1, 1]], 1.15, 0.9, 0.3, 1),
+  lv("Bangkai Kapal", 540, [[1, 2], [2, 3], [5, 2], [3, 1], [0, 1]], 1.2, 0.88, 0.3, 2),
+  lv("Palung Gelap", 600, [[0, 2], [1, 2], [4, 3], [5, 2], [6, 2]], 1.25, 0.85, 0.35, 2),
+  lv("Gua Cangkang", 660, [[2, 2], [3, 2], [5, 3], [6, 2], [4, 2]], 1.3, 0.82, 0.35, 2),
+  lv("Selat Marlin", 720, [[0, 1], [1, 1], [2, 1], [3, 1], [4, 2], [5, 2], [6, 2]], 1.35, 0.8, 0.4, 3, true),
+  lv("Badai Laut", 780, [[0, 1], [4, 3], [5, 2], [6, 3], [3, 2], [2, 1]], 1.4, 0.78, 0.4, 3),
+  lv("Jurang Maut", 840, [[1, 2], [2, 2], [4, 3], [5, 3], [6, 3], [3, 2]], 1.45, 0.75, 0.45, 3),
+  lv("Lautan Merah", 900, [[0, 1], [4, 4], [5, 3], [6, 3], [3, 3], [2, 2]], 1.5, 0.72, 0.45, 3),
+  lv("Dasar Samudra", 960, [[1, 2], [2, 2], [4, 4], [5, 3], [6, 4], [3, 3]], 1.55, 0.7, 0.5, 4),
+  lv("Sarang Kraken", 1020, [[0, 1], [1, 2], [2, 2], [3, 3], [4, 4], [5, 3], [6, 4]], 1.6, 0.68, 0.5, 4, true),
 ];
 
 export const LEVEL_COUNT = LEVELS.length;
 
-// Level di atas daftar: pakai level terakhir yang makin berat, bos tiap 4 level.
+// Level di atas daftar: pakai level 14 yang makin berat, bos tiap 5 level.
 export function levelCfg(n: number): LevelCfg {
   const fixed = LEVELS[n - 1];
   if (fixed) return fixed;
@@ -128,17 +96,17 @@ export function levelCfg(n: number): LevelCfg {
   const base = LEVELS[LEVEL_COUNT - 2];
   return {
     name: `Zona ${n}`,
-    goal: 700 + extra * 80,
+    goal: 1020 + extra * 60,
     weights: base.weights,
-    speed: Math.min(1.2 + extra * 0.05, 1.6),
-    interval: Math.max(0.85 - extra * 0.03, 0.55),
-    formation: 0.4,
-    shooters: 3,
-    boss: n % 4 === 0,
+    speed: Math.min(1.6 + extra * 0.03, 1.9),
+    interval: Math.max(0.68 - extra * 0.015, 0.5),
+    formation: 0.5,
+    shooters: 4,
+    boss: n % 5 === 0,
   };
 }
 
-// Jumlah bos yang sudah dilewati sebelum level n (menentukan HP bos berikutnya).
+// Jumlah bos yang sudah dilewati sebelum level n.
 export function bossesBefore(n: number): number {
   let c = 0;
   for (let i = 1; i < n; i++) if (levelCfg(i).boss) c++;
